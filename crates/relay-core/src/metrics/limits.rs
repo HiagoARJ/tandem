@@ -305,8 +305,7 @@ pub fn effective(store: &Store, acc: &Account, live: Option<&Limits>) -> Result<
     }
     let mut l = canonicalize(store, l);
     let mut meta: Vec<(i64, LimitSource)> = l.windows.iter().map(|_| (l.fetched_ms, LimitSource::Cache)).collect();
-    let mut st =
-        store.conn.prepare_cached("SELECT kind, percent, resets_at, MAX(fetched_ms) FROM limit_snapshots WHERE account=?1 GROUP BY kind")?;
+    let mut st = store.conn.prepare_cached("SELECT kind, percent, resets_at, MAX(fetched_ms) FROM limit_snapshots WHERE account=?1 GROUP BY kind")?;
     let rows: Vec<(String, f64, Option<String>, i64)> =
         st.query_map(params![acc.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
     for (kind, pct, reset, ms) in rows {
@@ -364,9 +363,7 @@ pub struct Anchor {
 /// (mensagens "hit your … limit" das transcrições, que cobrem o histórico).
 pub fn window_anchors(store: &Store, kind: &str, resolve: &dyn Fn(&str, &str, &str) -> String) -> Result<Vec<Anchor>> {
     let mut out: Vec<Anchor> = vec![];
-    let mut st = store
-        .conn
-        .prepare("SELECT DISTINCT account, resets_at FROM limit_snapshots WHERE kind=?1 AND resets_at IS NOT NULL")?;
+    let mut st = store.conn.prepare("SELECT DISTINCT account, resets_at FROM limit_snapshots WHERE kind=?1 AND resets_at IS NOT NULL")?;
     for row in st.query_map(params![kind], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (account, reset) = row?;
         if let Some(ts) = crate::metrics::indexer::parse_ts(&reset) {
@@ -374,9 +371,7 @@ pub fn window_anchors(store: &Store, kind: &str, resolve: &dyn Fn(&str, &str, &s
         }
     }
     let mut st = store.conn.prepare("SELECT own_acct, own_org, account, resets_at FROM limit_hits WHERE kind=?1")?;
-    for row in st.query_map(params![kind], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))
-    })? {
+    for row in st.query_map(params![kind], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))? {
         let (acct, org, folder, resets_at) = row?;
         out.push(Anchor { account: resolve(&acct, &org, &folder), kind: kind.into(), resets_at, from: "hit".into() });
     }
@@ -632,16 +627,18 @@ mod tests {
         // Mesma janela vista pela transcrição (±1 min): não duplica.
         store
             .conn
-            .execute("INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,'acc-p','org-p','trabalho',1)", params![
-                reset + 30
-            ])
+            .execute(
+                "INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,'acc-p','org-p','trabalho',1)",
+                params![reset + 30],
+            )
             .unwrap();
         // Outra janela, de outra identidade.
         store
             .conn
-            .execute("INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,'','org-trabalho','pessoal',1)", params![
-                reset + 5 * 3600
-            ])
+            .execute(
+                "INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,'','org-trabalho','pessoal',1)",
+                params![reset + 5 * 3600],
+            )
             .unwrap();
         let resolve = |acct: &str, org: &str, folder: &str| -> String {
             match (acct, org) {

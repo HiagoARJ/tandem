@@ -34,6 +34,7 @@ use crate::error::{fail, CmdResult};
 use crate::state::{self, blocking, lock};
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Local, SecondsFormat, TimeZone, Utc};
+use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use relay_core::config::{Account, Config};
 use relay_core::metrics::aggregate::{self, Bucket, Filter, Granularity, Report, Sum};
 use relay_core::metrics::attribution::{Identities, Via};
@@ -43,7 +44,6 @@ use relay_core::metrics::{diagnose, reconcile};
 use relay_core::paths;
 use relay_core::sessions;
 use relay_core::store::Store;
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -399,11 +399,7 @@ fn account_limits(store: &Store, acc: &Account, live: Option<&Limits>, now: Date
 const PREF_KINDS: [&str; 3] = ["limits", "done", "permission"];
 
 fn pref_enabled(store: &Store, kind: &str) -> bool {
-    store
-        .conn
-        .query_row("SELECT enabled FROM notify_prefs WHERE kind=?1", params![kind], |r| r.get::<_, i64>(0))
-        .map(|v| v != 0)
-        .unwrap_or(true)
+    store.conn.query_row("SELECT enabled FROM notify_prefs WHERE kind=?1", params![kind], |r| r.get::<_, i64>(0)).map(|v| v != 0).unwrap_or(true)
 }
 
 fn set_pref(store: &Store, kind: &str, on: bool) -> Result<()> {
@@ -522,7 +518,8 @@ fn on_rate_limit<R: Runtime>(app: &AppHandle<R>, payload: &str) -> Result<()> {
         let l = limits::canonicalize(&store, l);
         let prev = lock(&m.live).get(&acc.id).cloned();
         let saved = limits::save_live(&store, prev.as_ref(), &l)?;
-        lock(&m.live).insert(acc.id.clone(), if saved || prev.is_none() { l.clone() } else { Limits { fetched_ms: prev.unwrap().fetched_ms, ..l.clone() } });
+        lock(&m.live)
+            .insert(acc.id.clone(), if saved || prev.is_none() { l.clone() } else { Limits { fetched_ms: prev.unwrap().fetched_ms, ..l.clone() } });
         check_alerts(app, &store, &cfg, &acc, Some(&l))?;
     }
     let _ = app.emit(events::LIMITS_UPDATED, json!({ "account": acc.id }));
@@ -714,9 +711,7 @@ fn session_infos(store: &Store, cfg: &Config, ids: &[String], read_limit: usize)
             }
         }
         let custom = crate::projects::get_ui(store, &acc, id).ok().and_then(|u| u.title);
-        let title = custom
-            .or_else(|| meta.as_ref().map(|m| m.display_title()))
-            .unwrap_or_else(|| format!("Conversa {}", &id[..8.min(id.len())]));
+        let title = custom.or_else(|| meta.as_ref().map(|m| m.display_title())).unwrap_or_else(|| format!("Conversa {}", &id[..8.min(id.len())]));
         out.insert(
             id.clone(),
             SessionInfo {
@@ -782,15 +777,7 @@ fn report_out(store: &Store, cfg: &Config, f: &ReportFilter, g: Granularity) -> 
         }
     }
     let sessions_info = session_infos(store, cfg, &ids, 40)?;
-    Ok(ReportOut {
-        report: r,
-        from: filter.from,
-        to,
-        granularity: g,
-        sessions_info,
-        counts,
-        generated_ms: Utc::now().timestamp_millis(),
-    })
+    Ok(ReportOut { report: r, from: filter.from, to, granularity: g, sessions_info, counts, generated_ms: Utc::now().timestamp_millis() })
 }
 
 // ---------------------------------------------------------------------------
@@ -869,7 +856,16 @@ impl Cell {
 /// `new_tokens` é o número principal (entrada + saída + escrita de cache);
 /// `total` continua sendo tudo que a API processou, para quem já lia essa coluna.
 const SUM_COLS: [&str; 11] = [
-    "input", "output", "thinking", "cache_write_5m", "cache_write_1h", "cache_read", "new_tokens", "total", "requests", "cost_usd",
+    "input",
+    "output",
+    "thinking",
+    "cache_write_5m",
+    "cache_write_1h",
+    "cache_read",
+    "new_tokens",
+    "total",
+    "requests",
+    "cost_usd",
     "cache_hit_ratio",
 ];
 
@@ -952,10 +948,9 @@ pub fn export_rows(r: &Report, info: &HashMap<String, SessionInfo>, t: ExportTab
                 })
                 .collect(),
         ),
-        ExportTable::Tools => (
-            vec!["tool".into(), "calls".into()],
-            r.tools.iter().map(|(n, c)| vec![Cell::S(n.clone()), Cell::I(*c as i64)]).collect(),
-        ),
+        ExportTable::Tools => {
+            (vec!["tool".into(), "calls".into()], r.tools.iter().map(|(n, c)| vec![Cell::S(n.clone()), Cell::I(*c as i64)]).collect())
+        }
     }
 }
 
@@ -972,10 +967,7 @@ pub fn render_export(head: &[String], rows: &[Vec<Cell>], fmt: ExportFormat) -> 
             s
         }
         ExportFormat::Json => {
-            let list: Vec<Value> = rows
-                .iter()
-                .map(|r| Value::Object(head.iter().cloned().zip(r.iter().map(Cell::json)).collect()))
-                .collect();
+            let list: Vec<Value> = rows.iter().map(|r| Value::Object(head.iter().cloned().zip(r.iter().map(Cell::json)).collect())).collect();
             serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".into())
         }
     }
@@ -1558,10 +1550,10 @@ mod tests {
         // Evento ao vivo 1h depois, reset em segundos inteiros: entra no mesmo grupo.
         let live = limits::canonicalize(&store, limits_from_rate_limit("p", &fixture_event(), 1_794_183_600_000).unwrap());
         assert_eq!(live.windows[0].resets_at.as_deref(), Some("2026-11-09T04:10:00.973056+00:00"));
-        assert!(save_live(&store, None, &live).unwrap());
+        assert!(limits::save_live(&store, None, &live).unwrap());
         // Repetição imediata com os mesmos %: não grava de novo.
         let again = Limits { fetched_ms: live.fetched_ms + 1000, ..live.clone() };
-        assert!(!save_live(&store, Some(&live), &again).unwrap());
+        assert!(!limits::save_live(&store, Some(&live), &again).unwrap());
         let w = &live.windows[0];
         let now = DateTime::from_timestamp_millis(1_794_183_600_000).unwrap();
         let p = limits::project(&store, "p", w, now, now).unwrap();
@@ -1585,7 +1577,8 @@ mod tests {
     }
 
     fn sum(input: u64, output: u64, cost: f64) -> Sum {
-        Sum { tokens: Tokens { input, output, cache_read: 100, ..Default::default() }, requests: 2, cost_usd: cost }
+        let tokens = Tokens { input, output, cache_read: 100, ..Default::default() };
+        Sum { tokens, requests: 2, cost_usd: cost, new_tokens: tokens.new_tokens(), processed: tokens.processed() }
     }
 
     fn sample_report() -> Report {
@@ -1605,6 +1598,8 @@ mod tests {
                 active: true,
                 burn_per_min: 12.5,
                 projected_total: Some(999),
+                anchored: true,
+                source: "hit".into(),
             }],
             ..Default::default()
         }
@@ -1618,10 +1613,10 @@ mod tests {
         let lines: Vec<&str> = csv.split("\r\n").collect();
         assert_eq!(
             lines[0],
-            "project,input,output,thinking,cache_write_5m,cache_write_1h,cache_read,total,requests,cost_usd,cache_hit_ratio"
+            "project,input,output,thinking,cache_write_5m,cache_write_1h,cache_read,new_tokens,total,requests,cost_usd,cache_hit_ratio"
         );
-        // Campo com vírgula vai entre aspas; total = 1 + 2 + 100.
-        assert!(lines[1].starts_with("\"C:\\proj, com vírgula\",1,2,0,0,0,100,103,2,0.25,"), "{}", lines[1]);
+        // Campo com vírgula vai entre aspas; tokens novos = 1 + 2, total processado = +100.
+        assert!(lines[1].starts_with("\"C:\\proj, com vírgula\",1,2,0,0,0,100,3,103,2,0.25,"), "{}", lines[1]);
         assert_eq!(lines.len(), 3); // cabeçalho, 1 linha, vazio após o último CRLF
 
         let (h, rows) = export_rows(&r, &HashMap::new(), ExportTable::Tools);
@@ -1629,8 +1624,12 @@ mod tests {
 
         let (h, rows) = export_rows(&r, &HashMap::new(), ExportTable::Blocks);
         let csv = render_export(&h, &rows, ExportFormat::Csv);
-        assert!(csv.lines().next().unwrap().starts_with("account,start,end,first,last,active,burn_per_min,projected_total,input"));
-        assert!(csv.lines().nth(1).unwrap().contains(",true,12.5,999,"));
+        assert!(csv
+            .lines()
+            .next()
+            .unwrap()
+            .starts_with("account,start,end,first,last,active,burn_per_min,projected_total,anchored,window_source,input"));
+        assert!(csv.lines().nth(1).unwrap().contains(",true,12.5,999,true,hit,"));
 
         let info = HashMap::from([(
             "s1".to_string(),
@@ -1649,13 +1648,16 @@ mod tests {
         let row = &v.as_array().unwrap()[0];
         assert_eq!(row["bucket"], "2026-11-01");
         assert_eq!(row["input"], 10);
-        assert_eq!(row["total"], 130);
+        assert_eq!(row["new_tokens"], 30, "entrada + saída, sem leitura de cache");
+        assert_eq!(row["total"], 130, "total processado continua com o mesmo nome");
         assert_eq!(row["cost_usd"], 0.5);
         assert!(row["start"].as_str().unwrap().starts_with("2026-1"));
         let (h, rows) = export_rows(&r, &HashMap::new(), ExportTable::Blocks);
         let v: Value = serde_json::from_str(&render_export(&h, &rows, ExportFormat::Json)).unwrap();
         assert_eq!(v[0]["active"], true);
         assert_eq!(v[0]["projected_total"], 999);
+        assert_eq!(v[0]["anchored"], true);
+        assert_eq!(v[0]["window_source"], "hit");
         let (h, rows) = export_rows(&r, &HashMap::new(), ExportTable::Models);
         let v: Value = serde_json::from_str(&render_export(&h, &rows, ExportFormat::Json)).unwrap();
         assert_eq!(v[0]["model"], "claude-opus-5-5");

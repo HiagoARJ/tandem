@@ -642,9 +642,8 @@ pub fn build(store: &Store, cfg: &Config, f: &Filter, g: Granularity) -> Result<
     let ids = Identities::load(cfg);
     let events = load_events_with(store, cfg, &ids, f)?;
     let tools = load_tools(store, cfg, f)?;
-    let resolve = |acct: &str, org: &str, folder: &str| -> String {
-        ids.account_of(acct, org).map(String::from).unwrap_or_else(|| folder.to_string())
-    };
+    let resolve =
+        |acct: &str, org: &str, folder: &str| -> String { ids.account_of(acct, org).map(String::from).unwrap_or_else(|| folder.to_string()) };
     let anchors = super::limits::window_anchors(store, "five_hour", &resolve)?;
     let mut r = report(&events, tools, g, &Pricing::load(), Utc::now().timestamp(), (f.from, f.to), &anchors, &ids);
     let ids_list: Vec<String> = r.by_session.iter().map(|(s, _)| s.clone()).collect();
@@ -706,10 +705,10 @@ mod tests {
             Anchor { account: "a".into(), kind: "five_hour".into(), resets_at: reset + BLOCK, from: "snapshot".into() },
         ];
         let evs = vec![
-            ev("a", "x", reset - BLOCK + 10, 100),  // 1ª janela real
-            ev("a", "x", reset - 60, 100),          // ainda na 1ª
-            ev("a", "x", reset + 60, 100),          // já na 2ª
-            ev("a", "x", reset + 9 * 3600, 100),    // fora de qualquer âncora -> estimativa
+            ev("a", "x", reset - BLOCK + 10, 100), // 1ª janela real
+            ev("a", "x", reset - 60, 100),         // ainda na 1ª
+            ev("a", "x", reset + 60, 100),         // já na 2ª
+            ev("a", "x", reset + 9 * 3600, 100),   // fora de qualquer âncora -> estimativa
         ];
         let bl = blocks(&evs, &p, reset + 9 * 3600 + 60, &anchors);
         assert_eq!(bl.len(), 3, "{bl:#?}");

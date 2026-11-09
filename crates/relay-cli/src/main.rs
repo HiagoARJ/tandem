@@ -591,12 +591,8 @@ fn run(cli: Cli) -> Result<()> {
                 let rec = reconcile::reconcile(&store, &cfg, &id, &kind)?;
                 let share = match &project {
                     Some(p) => {
-                        let f = Filter {
-                            accounts: Some(vec![id.clone()]),
-                            project: Some(p.clone()),
-                            from: parse_since(&since)?,
-                            ..Default::default()
-                        };
+                        let f =
+                            Filter { accounts: Some(vec![id.clone()]), project: Some(p.clone()), from: parse_since(&since)?, ..Default::default() };
                         let evs = aggregate::load_events_with(&store, &cfg, &ids, &f)?;
                         let tok: u64 = evs.iter().map(|e| e.tokens.new_tokens()).sum();
                         rec.share_of(&evs).map(|(pct, margin)| (pct, margin, tok, evs.len()))
@@ -689,15 +685,13 @@ fn print_sessions(store: &Store, r: &aggregate::Report, f: &Filter, limit: usize
     let ids: Vec<String> = r.by_session.iter().take(limit).map(|(s, _)| s.clone()).collect();
     let official = aggregate::official_costs(store, &ids, (f.from, f.to))?;
     // Dono e pasta de cada conversa: a via mostra se o dono foi declarado ou chutado.
-    let mut st = store.conn.prepare(
-        "SELECT via, cwd FROM usage_events WHERE session=?1 GROUP BY via, cwd ORDER BY (via='folder'), count(*) DESC LIMIT 1",
-    )?;
+    let mut st =
+        store.conn.prepare("SELECT via, cwd FROM usage_events WHERE session=?1 GROUP BY via, cwd ORDER BY (via='folder'), count(*) DESC LIMIT 1")?;
     println!("\nPor conversa (tokens novos; custo oficial quando a conversa cabe inteira no período e o cost-state está completo)");
     println!("  {:<10} {:>10} {:>6} {:>9} {:>9} {:<12} {:<12} {}", "conversa", "novos", "req", "oficial", "tabela", "custo de", "dono", "projeto");
     for (s, sum) in r.by_session.iter().take(limit) {
         let (usd, usable) = official.get(s).copied().unwrap_or((0.0, false));
-        let (via, cwd): (String, Option<String>) =
-            st.query_row([s], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_else(|_| ("?".into(), None));
+        let (via, cwd): (String, Option<String>) = st.query_row([s], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_else(|_| ("?".into(), None));
         println!(
             "  {:<10} {:>10} {:>6} {:>9} {:>9} {:<12} {:<12} {}",
             &s[..8.min(s.len())],

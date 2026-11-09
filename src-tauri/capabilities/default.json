@@ -20,6 +20,9 @@
     "core:window:allow-close",
     "core:window:allow-set-focus",
     "core:window:allow-theme",
-    "core:window:allow-is-focused"
+    "core:window:allow-is-focused",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-unminimize",
+    "core:window:allow-is-minimized"
   ]
 }

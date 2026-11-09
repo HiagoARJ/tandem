@@ -234,6 +234,35 @@ fn streaming_lines_and_partial_copies_dedup() {
     assert_eq!(r.total.tokens.cache_read, 2000, "e a leitura de cache não soma duas vezes");
 }
 
+/// Transcrição reescrita (ficou menor): a conversa toda sai do índice e **todas** as cópias
+/// voltam a ser lidas, senão sobrariam furos — a linha podia ter vindo da cópia da outra conta.
+#[test]
+fn rewritten_transcript_reindexes_every_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(dir.path());
+    let owner = owner_line(P_ACC, P_ORG);
+    let m1 = assistant("m1", "r1", "2026-11-01T10:00:00Z", r"C:\\Projeto", 100, 0);
+    // A cópia da conta pessoal tem a linha completa de `m2` (vence o conflito por ter mais
+    // tokens); a da Trabalho só tem a linha parcial do streaming.
+    let completa = assistant("m2", "r2", "2026-11-01T10:05:00Z", r"C:\\Projeto", 200, 0);
+    let parcial = assistant("m2", "r2", "2026-11-01T10:05:00Z", r"C:\\Projeto", 20, 0);
+    let a = write_session(&cfg.accounts[0], "c--Projeto", "s1", &[owner.clone(), m1.clone(), completa]);
+    write_session(&cfg.accounts[1], "c--Projeto", "s1", &[owner.clone(), m1.clone(), parcial]);
+
+    let store = Store::memory().unwrap();
+    index(&store, &cfg);
+    let r = report(&store, &cfg);
+    assert_eq!((r.total.requests, r.total.tokens.output), (2, 300), "a linha completa (da conta pessoal) venceu");
+
+    // A cópia da conta pessoal foi reescrita e ficou sem o `m2`.
+    std::fs::write(&a, [owner, m1].join("\n") + "\n").unwrap();
+    index(&store, &cfg);
+    // Passada seguinte: a cópia da Trabalho é relida e devolve o `m2` que só existe lá.
+    index(&store, &cfg);
+    let r = report(&store, &cfg);
+    assert_eq!((r.total.requests, r.total.tokens.output), (2, 120), "o evento voltou pela outra cópia, com o valor dela");
+}
+
 /// Blocos de 5h ancorados no `resets_at` real que a transcrição informou.
 #[test]
 fn blocks_anchored_from_transcript_limit_message() {
@@ -293,22 +322,17 @@ fn reconciliation_from_transcript_windows() {
         let reset = base + (i + 1) * span;
         store
             .conn
-            .execute("INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,?2,?3,'pessoal',?4)", rusqlite::params![
-                reset,
-                P_ACC,
-                P_ORG,
-                reset - 60
-            ])
+            .execute(
+                "INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,?2,?3,'pessoal',?4)",
+                rusqlite::params![reset, P_ACC, P_ORG, reset - 60],
+            )
             .unwrap();
         let iso = |t: i64| chrono::DateTime::from_timestamp(t, 0).unwrap().to_rfc3339();
         write_session(
             &cfg.accounts[0],
             "c--Projeto",
             &format!("s{i}"),
-            &[
-                owner_line(P_ACC, P_ORG),
-                assistant(&format!("a{i}"), &format!("r{i}"), &iso(reset - span + 600), r"C:\\Projeto", 999_995, 1_000_000),
-            ],
+            &[owner_line(P_ACC, P_ORG), assistant(&format!("a{i}"), &format!("r{i}"), &iso(reset - span + 600), r"C:\\Projeto", 999_995, 1_000_000)],
         );
     }
     index(&store, &cfg);

@@ -25,12 +25,37 @@ pub struct ToolResult {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Item {
-    User { uuid: String, ts: Option<String>, html: String, images: u32 },
-    Assistant { uuid: String, ts: Option<String>, model: Option<String>, html: String },
-    Thinking { uuid: String, ts: Option<String>, html: String },
-    Tool { id: String, ts: Option<String>, name: String, summary: String, input_html: String, result: Option<ToolResult> },
+    User {
+        uuid: String,
+        ts: Option<String>,
+        html: String,
+        images: u32,
+    },
+    Assistant {
+        uuid: String,
+        ts: Option<String>,
+        model: Option<String>,
+        html: String,
+    },
+    Thinking {
+        uuid: String,
+        ts: Option<String>,
+        html: String,
+    },
+    Tool {
+        id: String,
+        ts: Option<String>,
+        name: String,
+        summary: String,
+        input_html: String,
+        result: Option<ToolResult>,
+    },
     /// `level`: command | info | notice | warning | error | compact.
-    System { ts: Option<String>, level: String, html: String },
+    System {
+        ts: Option<String>,
+        level: String,
+        html: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -135,13 +135,19 @@ export function TitleBar() {
   const accounts = useApp((s) => s.accounts);
 
   return (
+    // `data-tauri-drag-region="deep"`: arrasta ao clicar em QUALQUER lugar da barra, menos nos
+    // elementos clicáveis. O `drag.js` do Tauri sobe a árvore a partir do alvo e para num
+    // elemento clicável (BUTTON, INPUT, `role` interativo ou `tabindex` >= 0), então as abas e os
+    // botões de janela continuam recebendo o clique. Com o atributo "bare" (sem valor) só o
+    // clique DIRETO no <header> arrastaria, e clicar no espaço vazio da faixa de abas não
+    // funcionaria — foi o que a verificação pegou.
     <header
-      data-tauri-drag-region
+      data-tauri-drag-region="deep"
       className="glass-chrome relative z-30 flex h-[var(--h-titlebar)] shrink-0 items-center gap-1 border-b border-line pl-3"
       style={{ borderTopLeftRadius: "var(--r-window)", borderTopRightRadius: "var(--r-window)" }}
     >
-      {/* Marca. `pointer-events-none` para o arraste pegar por cima dela também. */}
-      <div data-tauri-drag-region className="pointer-events-none flex shrink-0 items-center gap-2 pr-2">
+      {/* Marca. `pointer-events-none` para o clique cair no <header> e virar arraste. */}
+      <div className="pointer-events-none flex shrink-0 items-center gap-2 pr-2">
         <span
           aria-hidden
           className="h-[18px] w-[18px] rounded-xs"
@@ -176,8 +182,9 @@ export function TitleBar() {
             </motion.button>
           </Tooltip>
         )}
-        {/* Espaço vazio da faixa: também arrasta a janela. */}
-        <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
+        {/* Espaço vazio da faixa. `self-stretch` em vez de `h-full`: o pai é `items-center`, e
+            com `h-full` este div ficava com 0px de altura (sem área para arrastar). */}
+        <div className="min-w-6 flex-1 self-stretch" />
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 pl-1">

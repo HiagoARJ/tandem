@@ -85,10 +85,13 @@ CREATE TABLE IF NOT EXISTS session_costs (
 
 -- "You've hit your 5-hour limit — resets 11:10am": janela que chegou a 100% e o reset real
 -- que a própria API informou. É o que ancora os blocos de 5h do histórico.
+-- `account` entra na chave de propósito: quando a transcrição não diz de quem era a janela
+-- (`own_*` vazios), duas pastas de conta precisam virar duas linhas, senão a ambiguidade
+-- desapareceria e a reconciliação acharia que a janela era de uma conta só.
 CREATE TABLE IF NOT EXISTS limit_hits (
     kind TEXT NOT NULL, resets_at INTEGER NOT NULL, own_acct TEXT NOT NULL DEFAULT '',
     own_org TEXT NOT NULL DEFAULT '', account TEXT NOT NULL, ts INTEGER NOT NULL,
-    PRIMARY KEY (kind, resets_at, own_acct, own_org)
+    PRIMARY KEY (kind, resets_at, own_acct, own_org, account)
 );
 
 CREATE TABLE IF NOT EXISTS limit_snapshots (
@@ -177,10 +180,7 @@ impl Store {
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO meta(key, value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![key, value],
-        )?;
+        self.conn.execute("INSERT INTO meta(key, value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
         Ok(())
     }
 
@@ -227,11 +227,18 @@ impl Store {
     }
 
     /// Arquivo encolheu/foi reescrito: apaga o que veio dele para reindexar do zero.
-    /// Os eventos são compartilhados entre cópias, então só saem os que vieram deste arquivo.
-    pub fn forget_file(&self, account: &str, path: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM usage_events WHERE account=?1 AND file=?2", params![account, path])?;
-        self.conn.execute("DELETE FROM tool_uses WHERE account=?1 AND file=?2", params![account, path])?;
-        self.conn.execute("DELETE FROM files WHERE account=?1 AND path=?2", params![account, path])?;
+    ///
+    /// Como um evento é compartilhado entre as cópias da mesma conversa (`dedup`), apagar só
+    /// o que tem `file = path` deixaria furos: a linha podia ter vindo da cópia de outra
+    /// conta. Então sai **a conversa inteira** e o estado de leitura de **todas** as cópias
+    /// dela, para cada uma ser lida de novo (nesta passada ou na seguinte).
+    pub fn forget_file(&self, account: &str, path: &str, dedup: &str) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM files WHERE (account, path) IN (SELECT account, file FROM usage_events WHERE dedup=?1)", params![dedup])?;
+        tx.execute("DELETE FROM usage_events WHERE dedup=?1", params![dedup])?;
+        tx.execute("DELETE FROM tool_uses WHERE dedup=?1", params![dedup])?;
+        tx.execute("DELETE FROM files WHERE account=?1 AND path=?2", params![account, path])?;
+        tx.commit()?;
         Ok(())
     }
 

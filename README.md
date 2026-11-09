@@ -185,9 +185,32 @@ Quando **nenhuma conta tem credencial**, aparece uma faixa discreta com atalho p
 ## Linha de comando
 
 ```powershell
-relay accounts list          # contas, login e limites
-relay limits                 # 5h, semanal e créditos, com projeção
-relay usage --since 7d       # tokens por conta/projeto/modelo
-relay whose <pasta>          # qual conta é dona de uma pasta
-relay migrate --to trabalho --match 'C:\Users\Dev\Desktop\Trabalho' --dry-run
+relay accounts                     # contas, login e limites
+relay limits                       # 5h, semanal e créditos, com projeção e origem do dado
+relay usage --since 7d             # tokens por conta/projeto/modelo
+relay usage --since 7d --by-session # conversa por conversa, com dono e custo oficial
+relay index --full                 # reindexa tudo do zero
+relay diagnose                     # confere a contagem contra o `cost-state` do CLI
+relay plan --kind seven_day --project <pasta>   # quanto da semana esse projeto consumiu
+relay where <pasta>                # qual conta é dona de uma pasta
+relay migrate --to trabalho --match 'C:\Users\Dev\Desktop\Trabalho'
 ```
+
+### Como o uso é contado
+
+De quem é cada chamada sai **da própria transcrição**, não da pasta:
+
+| Fonte na transcrição | O que diz | `via` |
+|---|---|---|
+| `session-owner` | a conta que rodou a conversa | `owner` |
+| `attachment` / `credential_org` | a organização trocou no meio da conversa | `org` |
+| nada (histórico antigo) | sobra a regra de pasta — **uso estimado** | `folder` |
+
+Consequências: a mesma conversa copiada em duas pastas de conta conta **uma** vez (a chave é
+a conversa, não a pasta), e mudar uma regra de pasta não reescreve o passado de quem tem dono
+declarado. Mudar a lógica de atribuição sobe o `INDEX_VERSION` em `store.rs`, e o banco
+reindexa sozinho na abertura seguinte.
+
+O número principal é **tokens novos** (entrada + saída + escrita de cache). Leitura de cache
+aparece em separado: em 7 dias de uso real ela deu 1,5 bilhão contra 38 milhões de tokens
+novos, então somar os dois dá um número grande que não quer dizer nada.

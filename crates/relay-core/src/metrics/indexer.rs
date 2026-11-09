@@ -424,9 +424,8 @@ fn write_batches(store: &Store, batches: &[Batch]) -> Result<IndexStats> {
                 cost_usd=excluded.cost_usd, session_usd=excluded.session_usd
              WHERE excluded.cost_usd >= session_costs.cost_usd",
         )?;
-        let mut ins_hit = tx.prepare_cached(
-            "INSERT OR IGNORE INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES (?1,?2,?3,?4,?5,?6)",
-        )?;
+        let mut ins_hit =
+            tx.prepare_cached("INSERT OR IGNORE INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES (?1,?2,?3,?4,?5,?6)")?;
         for b in batches {
             if b.read {
                 st.files_read += 1;
@@ -528,13 +527,12 @@ pub fn index_account_with<F: FnMut(Progress)>(store: &Store, acc: &Account, mut 
                     _ => false,
                 };
                 if shrunk {
-                    let _ = store.forget_file(&acc.id, &key);
+                    let _ = store.forget_file(&acc.id, &key, &dedup_key(p));
                 }
                 (st, shrunk)
             })
             .collect();
-        let batches: Vec<Batch> =
-            group.par_iter().zip(prev.into_par_iter()).map(|(p, (st, shrunk))| scan_file(&acc.id, p, st, shrunk)).collect();
+        let batches: Vec<Batch> = group.par_iter().zip(prev.into_par_iter()).map(|(p, (st, shrunk))| scan_file(&acc.id, p, st, shrunk)).collect();
         for b in batches.iter().filter(|b| b.error.is_some()) {
             eprintln!("aviso: {}: {}", b.path, b.error.as_deref().unwrap_or(""));
         }
@@ -669,7 +667,8 @@ mod tests {
         let (model, usd, read): (String, f64, i64) =
             store.conn.query_row("SELECT model, cost_usd, cache_read FROM session_costs", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
         assert_eq!((model.as_str(), usd, read), ("claude-opus-5-5", 2.5, 1000));
-        let (kind, resets): (String, i64) = store.conn.query_row("SELECT kind, resets_at FROM limit_hits", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let (kind, resets): (String, i64) =
+            store.conn.query_row("SELECT kind, resets_at FROM limit_hits", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(kind, "five_hour");
         // O reset tem de cair depois do evento e dentro de 5h.
         let ts = parse_ts("2026-11-09T03:57:47.000Z").unwrap();
@@ -682,7 +681,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (acc_a, acc_b) = (account(&dir.path().join("a")), Account { id: "b".into(), ..account(&dir.path().join("b")) });
         let owner = r#"{"type":"session-owner","accountUuid":"acc-p","organizationUuid":"org-p","sessionId":"s1"}"#;
-        let switch = r#"{"type":"attachment","attachment":{"type":"credential_org","organizationUuid":"org-trabalho"},"timestamp":"2026-11-03T17:56:57.203Z"}"#;
+        let switch =
+            r#"{"type":"attachment","attachment":{"type":"credential_org","organizationUuid":"org-trabalho"},"timestamp":"2026-11-03T17:56:57.203Z"}"#;
         let text = format!(
             "{}\n{owner}\n{}\n{switch}\n{}\n",
             line("m0", "r0", "2026-11-01T09:00:00Z", 1, None), // antes de tudo: palpite
@@ -716,7 +716,10 @@ mod tests {
         // A identidade resolve para a conta configurada, não para a pasta onde o arquivo está.
         let ids = Identities {
             list: vec![
-                ("pessoal".into(), crate::accounts::Identity { account_uuid: Some("acc-p".into()), organization_uuid: Some("org-p".into()), ..Default::default() }),
+                (
+                    "pessoal".into(),
+                    crate::accounts::Identity { account_uuid: Some("acc-p".into()), organization_uuid: Some("org-p".into()), ..Default::default() },
+                ),
                 ("trabalho".into(), crate::accounts::Identity { organization_uuid: Some("org-trabalho".into()), ..Default::default() }),
             ],
         };

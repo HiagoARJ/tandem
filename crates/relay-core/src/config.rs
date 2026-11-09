@@ -483,13 +483,17 @@ mod tests {
 
         // Config gravada antes do design system (sem `[ui]`) continua carregando com o padrão.
         let legacy = dir.path().join("legacy.toml");
-        std::fs::write(&legacy, "default_account = \"pessoal\"
+        std::fs::write(
+            &legacy,
+            "default_account = \"pessoal\"
 
 [[accounts]]
 id = \"pessoal\"
 name = \"Pessoal\"
 config_dir = \"~/.claude\"
-").unwrap();
+",
+        )
+        .unwrap();
         assert_eq!(Config::load(&legacy).unwrap().ui, UiPrefs::default());
     }
 

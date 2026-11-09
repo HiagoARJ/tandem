@@ -193,7 +193,7 @@ impl Identities {
     }
 
     /// A identidade configurada que corresponde a `(acct, org)`, se houver. Serve para
-        /// unir o que a transcrição diz pela metade (`credential_org` só traz a organização).
+    /// unir o que a transcrição diz pela metade (`credential_org` só traz a organização).
     pub fn identity_of(&self, acct: &str, org: &str) -> Option<&Identity> {
         let id = self.account_of(acct, org)?;
         self.list.iter().find(|(a, _)| a == id).map(|(_, i)| i)
@@ -251,7 +251,9 @@ mod tests {
     }
 
     fn credential_line(org: &str) -> String {
-        format!(r#"{{"type":"attachment","attachment":{{"type":"credential_org","organizationUuid":"{org}"}},"timestamp":"2026-11-03T17:56:57.203Z"}}"#)
+        format!(
+            r#"{{"type":"attachment","attachment":{{"type":"credential_org","organizationUuid":"{org}"}},"timestamp":"2026-11-03T17:56:57.203Z"}}"#
+        )
     }
 
     #[test]

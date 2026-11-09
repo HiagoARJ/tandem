@@ -196,21 +196,15 @@ fn windows_observed(store: &Store, cfg: &Config, account: &str, kind: &str) -> R
     let span = (hours * 3600.0) as i64;
     // `own_org` vazio = a transcrição não disse de quem era a janela.
     let mut st = store.conn.prepare("SELECT resets_at, ts, own_acct, own_org, account FROM limit_hits WHERE kind=?1 ORDER BY resets_at, ts")?;
-    let hits: Vec<(i64, i64, String, String, String)> = st
-        .query_map(params![kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+    let hits: Vec<(i64, i64, String, String, String)> =
+        st.query_map(params![kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
     let ids = Identities::load(cfg);
-    let owner_of = |acct: &str, org: &str, folder: &str| -> String {
-        ids.account_of(acct, org).map(String::from).unwrap_or_else(|| folder.to_string())
-    };
+    let owner_of =
+        |acct: &str, org: &str, folder: &str| -> String { ids.account_of(acct, org).map(String::from).unwrap_or_else(|| folder.to_string()) };
     // Agrupa por janela (o mesmo reset pode ter sido visto em várias transcrições).
     let mut by_reset: BTreeMap<i64, (i64, std::collections::BTreeSet<String>)> = BTreeMap::new();
     for (reset, ts, acct, org, folder) in hits {
-        let slot = by_reset
-            .iter()
-            .find(|(r, _)| (**r - reset).abs() <= 120)
-            .map(|(r, _)| *r)
-            .unwrap_or(reset);
+        let slot = by_reset.iter().find(|(r, _)| (**r - reset).abs() <= 120).map(|(r, _)| *r).unwrap_or(reset);
         let e = by_reset.entry(slot).or_insert((ts, Default::default()));
         e.0 = e.0.min(ts);
         e.1.insert(owner_of(&acct, &org, &folder));
@@ -263,11 +257,8 @@ fn nnls(a: &[Vec<f64>], y: &[f64], cols: usize) -> Vec<f64> {
 pub fn reconcile(store: &Store, cfg: &Config, account: &str, kind: &str) -> Result<Reconciliation> {
     let (observed, ambiguous) = windows_observed(store, cfg, account, kind)?;
     if observed.is_empty() {
-        let extra = if ambiguous > 0 {
-            format!(" {ambiguous} janela(s) foram descartadas por pertencerem a mais de uma conta.")
-        } else {
-            String::new()
-        };
+        let extra =
+            if ambiguous > 0 { format!(" {ambiguous} janela(s) foram descartadas por pertencerem a mais de uma conta.") } else { String::new() };
         return Ok(Reconciliation::empty(
             account,
             kind,
@@ -306,8 +297,7 @@ pub fn reconcile(store: &Store, cfg: &Config, account: &str, kind: &str) -> Resu
             "A janela andou, mas sem nenhum token indexado no mesmo intervalo: provavelmente o uso veio de fora do Claude Code.",
         ));
     }
-    let a: Vec<Vec<f64>> =
-        used.iter().map(|i| models.iter().map(|m| rows[*i].get(m).copied().unwrap_or(0) as f64 / 1_000_000.0).collect()).collect();
+    let a: Vec<Vec<f64>> = used.iter().map(|i| models.iter().map(|m| rows[*i].get(m).copied().unwrap_or(0) as f64 / 1_000_000.0).collect()).collect();
     let y: Vec<f64> = used.iter().map(|i| observed[*i].2).collect();
     let x = nnls(&a, &y, models.len());
 
@@ -315,7 +305,13 @@ pub fn reconcile(store: &Store, cfg: &Config, account: &str, kind: &str) -> Resu
     let mean = y.iter().sum::<f64>() / y.len() as f64;
     let sse: f64 = y.iter().zip(&pred).map(|(yi, p)| (yi - p).powi(2)).sum();
     let sst: f64 = y.iter().map(|yi| (yi - mean).powi(2)).sum();
-    let r2 = if sst > f64::EPSILON { 1.0 - sse / sst } else if sse < 1e-9 { 1.0 } else { 0.0 };
+    let r2 = if sst > f64::EPSILON {
+        1.0 - sse / sst
+    } else if sse < 1e-9 {
+        1.0
+    } else {
+        0.0
+    };
     let mae = y.iter().zip(&pred).map(|(yi, p)| (yi - p).abs()).sum::<f64>() / y.len() as f64;
 
     let total_pct: f64 = y.iter().sum();
@@ -471,10 +467,10 @@ mod tests {
             let start = reset - span;
             store
                 .conn
-                .execute("INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,'','','pessoal',?2)", params![
-                    reset,
-                    reset - 60
-                ])
+                .execute(
+                    "INSERT INTO limit_hits(kind,resets_at,own_acct,own_org,account,ts) VALUES ('five_hour',?1,'','','pessoal',?2)",
+                    params![reset, reset - 60],
+                )
                 .unwrap();
             for k in 0..2 {
                 put_event(&store, start + 600 + k * 60, "claude-opus-5-5", 1_000_000, &format!("h{i}-{k}"));

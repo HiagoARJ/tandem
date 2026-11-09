@@ -29,8 +29,7 @@ use crate::state::{self, blocking};
 use crate::transcript::{self, Item, Transcript};
 use relay_core::config::{Account, Config};
 use relay_core::engine::{
-    self, EngineEvent, EngineHandle, ImageInput, InitializeResponse, PermissionDecision, PermissionMode, PermissionRequest, ResultInfo,
-    SpawnOptions,
+    self, EngineEvent, EngineHandle, ImageInput, InitializeResponse, PermissionDecision, PermissionMode, PermissionRequest, ResultInfo, SpawnOptions,
 };
 use relay_core::paths;
 use serde::{Deserialize, Serialize};
@@ -199,32 +198,83 @@ pub struct ResultView {
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum ChatEvent {
     /// `system/init` (a cada turno): sessão, modelo e modo vigentes.
-    Init { session_id: String, model: String, permission_mode: String, cwd: String, version: String },
+    Init {
+        session_id: String,
+        model: String,
+        permission_mode: String,
+        cwd: String,
+        version: String,
+    },
     /// Conversa nova ganhou id e `.jsonl` (a UI atualiza o título da aba e a liga à sidebar).
-    Session { session_id: String, path: Option<String>, title: Option<String> },
+    Session {
+        session_id: String,
+        path: Option<String>,
+        title: Option<String>,
+    },
     /// `system/status`: `status` (`requesting`, `compacting` ou `null`) e troca de modo.
-    Status { status: Option<String>, permission_mode: Option<String> },
+    Status {
+        status: Option<String>,
+        permission_mode: Option<String>,
+    },
     /// Começo de um bloco da resposta (`text`, `thinking`, `tool_use`).
-    BlockStart { index: u64, block: String, tool_id: Option<String>, tool_name: Option<String> },
-    TextDelta { index: u64, text: String },
-    ThinkingDelta { index: u64, text: String },
+    BlockStart {
+        index: u64,
+        block: String,
+        tool_id: Option<String>,
+        tool_name: Option<String>,
+    },
+    TextDelta {
+        index: u64,
+        text: String,
+    },
+    ThinkingDelta {
+        index: u64,
+        text: String,
+    },
     /// Markdown parcial do bloco atual, renderizado a partir dos primeiros `len` bytes do texto.
-    StreamHtml { index: u64, thinking: bool, len: usize, html: String },
+    StreamHtml {
+        index: u64,
+        thinking: bool,
+        len: usize,
+        html: String,
+    },
     /// Estimativa de tokens de raciocínio (quando o texto do thinking não é exibido).
-    ThinkingTokens { estimated: u64 },
-    BlockStop { index: u64 },
+    ThinkingTokens {
+        estimated: u64,
+    },
+    BlockStop {
+        index: u64,
+    },
     /// Item finalizado. A UI substitui o item de mesma `key` (ex.: card da ferramenta ganha o resultado).
-    Item { key: String, item: Item },
+    Item {
+        key: String,
+        item: Item,
+    },
     Permission(PermissionView),
-    PermissionCancelled { request_id: String },
+    PermissionCancelled {
+        request_id: String,
+    },
     Result(ResultView),
     /// Resumo do `rate_limit_event` (o cru vai no evento global `rate-limit`).
-    RateLimit { status: String, limit_type: Option<String>, resets_at: Option<i64>, utilization: Option<f64> },
+    RateLimit {
+        status: String,
+        limit_type: Option<String>,
+        resets_at: Option<i64>,
+        utilization: Option<f64>,
+    },
     /// Aviso curto (`level`: info | warning | error).
-    Notice { level: String, text: String },
-    Stderr { line: String },
+    Notice {
+        level: String,
+        text: String,
+    },
+    Stderr {
+        line: String,
+    },
     /// O processo terminou (sempre o último evento da sessão).
-    Exited { code: Option<i32>, stderr: Vec<String> },
+    Exited {
+        code: Option<i32>,
+        stderr: Vec<String>,
+    },
 }
 
 #[derive(Serialize, Clone)]
@@ -239,10 +289,8 @@ fn emit<R: Runtime>(app: &AppHandle<R>, tab_id: &str, event: &ChatEvent) {
 
 fn attention<R: Runtime>(app: &AppHandle<R>, live: &Live, kind: &str, detail: Option<String>) {
     let title = state::lock(&live.st).title.clone().unwrap_or_else(|| "Conversa".into());
-    let _ = app.emit(
-        events::CHAT_ATTENTION,
-        json!({ "tab_id": live.tab_id, "account": live.account, "kind": kind, "title": title, "detail": detail }),
-    );
+    let _ =
+        app.emit(events::CHAT_ATTENTION, json!({ "tab_id": live.tab_id, "account": live.account, "kind": kind, "title": title, "detail": detail }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1143,10 +1191,7 @@ fn shutdown_all<R: Runtime>(app: &AppHandle<R>) {
         #[cfg(windows)]
         if let Some(pid) = l.handle.pid() {
             use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .creation_flags(0x0800_0000)
-                .status();
+            let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(0x0800_0000).status();
         }
         l.handle.kill();
     }
@@ -1189,7 +1234,9 @@ mod tests {
 
     #[test]
     fn suggestion_labels() {
-        let a = suggestion_label(&json!({"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test:*"}],"behavior":"allow","destination":"localSettings"}));
+        let a = suggestion_label(
+            &json!({"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test:*"}],"behavior":"allow","destination":"localSettings"}),
+        );
         assert_eq!(a, "Sempre permitir Bash(npm test:*) neste projeto (só nesta máquina)");
         let b = suggestion_label(&json!({"type":"setMode","mode":"acceptEdits","destination":"session"}));
         assert_eq!(b, "Aceitar edições automaticamente nesta sessão");

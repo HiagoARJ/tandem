@@ -69,10 +69,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
                 if need_rewatch {
                     rewatch(&handle);
                 }
-                let payload = SessionsChanged {
-                    accounts: changed.into_iter().collect(),
-                    paths: paths.into_iter().take(MAX_PATHS).collect(),
-                };
+                let payload = SessionsChanged { accounts: changed.into_iter().collect(), paths: paths.into_iter().take(MAX_PATHS).collect() };
                 let _ = handle.emit(events::SESSIONS_CHANGED, payload);
             }
         })
@@ -107,12 +104,8 @@ pub fn rewatch<R: Runtime>(app: &AppHandle<R>) {
                 ev.paths.iter().any(|p| p.extension().map_or(true, |e| e == "jsonl"))
             };
             if relevant {
-                let jsonl = ev
-                    .paths
-                    .iter()
-                    .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect();
+                let jsonl =
+                    ev.paths.iter().filter(|p| p.extension().is_some_and(|e| e == "jsonl")).map(|p| p.to_string_lossy().into_owned()).collect();
                 let _ = tx.send((id.clone(), missing, jsonl));
             }
         });
