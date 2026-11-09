@@ -252,6 +252,86 @@ pre.plain {
   color: var(--text-2);
 }
 
+/* ---- escopos de MARCAÇÃO (html, xml, yaml, markdown, diff) -----------------------------------
+   Estes entraram depois: enquanto o `render.rs` enfiava o escopo no meio da classe composta, as
+   regras de escopo composto do `syntect` não casavam com nada e estes trechos herdavam a cor do
+   texto. Com o `scope_css()` corrigido elas passaram a valer — e aí a medição reprovou 10 casos
+   nos temas escuros (tudo o vermelho #bf616a do `base16-ocean.dark`, em 3,5–3,7:1) e 17 no
+   claro (verde #63a35c nas tags, cinza #969896 no cabeçalho do diff, laranja #ed6a43 na lista,
+   azul #4183c4 nos links). Nenhum deles chegava a 4,5:1.
+   --------------------------------------------------------------------------------------------- */
+
+/* Nome de tag (`<p>`, `<config>`, a chave do YAML): é o "tipo" da marcação. */
+:root pre.code .sy-entity.sy-name.sy-tag {
+  color: var(--warn-text);
+}
+
+/* Nome de atributo (`class=`, `lang=`) e classe herdada: ficam no tom de função/propriedade. */
+:root pre.code .sy-entity.sy-other.sy-attribute-name {
+  color: var(--accent-2-text);
+}
+
+:root pre.code .sy-entity.sy-other.sy-inherited-class {
+  color: var(--warn-text);
+}
+
+/* Diff: adicionado e removido nas cores semânticas do tema — as mesmas que o card de diff do
+   chat já usa, então o bloco ```diff``` e o diff de uma edição ficam coerentes. */
+:root pre.code .sy-markup.sy-inserted {
+  color: var(--ok-text);
+}
+
+:root pre.code .sy-markup.sy-deleted {
+  color: var(--danger-text);
+}
+
+/* Cabeçalho e faixa do diff (`--- a/x`, `@@ -1,5 +1,7 @@`): é metadado, não conteúdo. */
+:root pre.code .sy-meta.sy-diff {
+  color: var(--text-3);
+}
+
+/* Texto de item de lista em markdown: é corpo de texto, não merece cor própria. */
+:root pre.code .sy-meta.sy-list,
+:root pre.code .sy-markup.sy-list {
+  color: var(--text-1);
+}
+
+/* Link e imagem do markdown (o alvo e a descrição). */
+:root pre.code .sy-markup.sy-underline.sy-link,
+:root pre.code .sy-meta.sy-link,
+:root pre.code .sy-meta.sy-image {
+  color: var(--info-text);
+}
+
+/* Estado de versionamento (`markup.ignored/untracked/changed`, com ou sem `git_gutter`).
+   Não dá para chegar neles por uma cerca de código — são escopos de sobreposição do Sublime —
+   mas as regras existem no CSS do `syntect` e são as piores de todas: #4f5b66 e #565656 dão
+   2,0–2,2:1 no escuro e #b3b3b3 dá 1,67:1 no claro. Cobertos aqui para que, se algum dia uma
+   linguagem os emitir, já nasçam legíveis. */
+:root pre.code .sy-markup.sy-ignored,
+:root pre.code .sy-markup.sy-untracked {
+  color: var(--text-3);
+}
+
+:root pre.code .sy-markup.sy-changed {
+  color: var(--warn-text);
+}
+
+/* Título de seção e separador do markdown. */
+:root pre.code .sy-entity.sy-name.sy-section,
+:root pre.code .sy-markup.sy-heading {
+  color: var(--accent-text);
+}
+
+:root pre.code .sy-meta.sy-separator {
+  color: var(--text-3);
+}
+
+/* `.sy-none` é o "sem escopo" do syntect: tem de ser o texto normal do tema. */
+:root pre.code .sy-none {
+  color: var(--text-1);
+}
+
 /* Nome da linguagem no canto do bloco. */
 pre.code[data-lang]::before {
   content: attr(data-lang);
