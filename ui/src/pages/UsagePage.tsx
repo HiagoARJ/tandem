@@ -41,7 +41,8 @@ export function UsagePage() {
       icon={PieChart}
       title="Consumo"
       description="O painel de consumo ainda não foi portado para React."
-      className="h-full"
+      plain
+      className="layer h-full justify-center"
     />
   );
 }

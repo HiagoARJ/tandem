@@ -97,7 +97,7 @@ export function SetupBanner() {
                     if (e.key === "Enter") void aplicar(manual);
                   }}
                 />
-                <Button variant="glass" size="sm" disabled={busy || !manual.trim()} onClick={() => void aplicar(manual)}>
+                <Button variant="secondary" size="sm" disabled={busy || !manual.trim()} onClick={() => void aplicar(manual)}>
                   Usar
                 </Button>
                 <Button

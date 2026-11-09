@@ -10,5 +10,6 @@ import { Bot } from "lucide-react";
 import { EmptyState } from "../components/Glass";
 
 export function SubagentPage({ path, label }: { path: string; label: string }) {
-  return <EmptyState icon={Bot} title={label} description={`Transcrição de sub-agente ainda não portada. Arquivo: ${path}`} className="h-full" />;
+  return <EmptyState icon={Bot} title={label} description={`Transcrição de sub-agente ainda não portada. Arquivo: ${path}`} plain
+      className="layer h-full justify-center" />;
 }

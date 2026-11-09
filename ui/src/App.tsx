@@ -116,7 +116,10 @@ export default function App() {
         <TitleBar />
         <div className="flex min-h-0 flex-1">
           <Sidebar />
-          <main className="relative flex min-w-0 flex-1 flex-col">
+          {/* `min-h-0` é obrigatório: num filho de flex o `min-height` padrão é `auto`, então o
+              `<main>` cresceria além da janela e o `overflow-y-auto` da página nunca rolaria.
+              É o bug clássico de flexbox — ele apareceu na tela de Contas. */}
+          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <SetupBanner />
             <div className="relative min-h-0 flex-1">
               {/* Tela inicial só quando não há aba nenhuma. */}

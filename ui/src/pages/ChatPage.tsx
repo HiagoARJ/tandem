@@ -45,7 +45,8 @@ export function ChatPage({ account, project, session }: ChatPageProps) {
       icon={MessageSquare}
       title={session ? session.title : "Nova conversa"}
       description={`A visão de chat ainda não foi portada para React. Conta: ${account} · Pasta: ${project}`}
-      className="h-full"
+      plain
+      className="layer h-full justify-center"
     />
   );
 }

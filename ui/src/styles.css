@@ -794,6 +794,18 @@ kbd {
   box-shadow: var(--glass-inset-strong), var(--e-4);
 }
 
+/* CAMADA DE CONTEÚDO (padrão "Mica + Layer" do Windows 11).
+   A casca (barra de título, barra lateral, barra de status) é translúcida e deixa o Mica
+   aparecer. A ÁREA DE CONTEÚDO, não: ela é uma camada por cima do Mica, porque texto corrido
+   direto sobre o papel de parede do usuário não tem contraste garantido (a medição deu 1,1:1
+   num papel de parede claro). Mesma opacidade do nível 1 — é o mínimo que mantém o texto
+   terciário em 4.5:1. Use `<Page>` (components/Glass.tsx), que já aplica isto. */
+.layer {
+  background: var(--glass-1);
+  backdrop-filter: var(--glass-filter-1);
+  -webkit-backdrop-filter: var(--glass-filter-1);
+}
+
 /* Casca: vidro nível 1 sem borda nem raio, para encostar nas bordas da janela. */
 .glass-chrome {
   background: var(--glass-1);

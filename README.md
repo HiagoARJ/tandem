@@ -11,7 +11,8 @@ por cima. Por isso o comportamento é o mesmo do CLI e as conversas continuam ap
 | Núcleo | `crates/relay-core` | config, contas, projetos, sessões, motor (`engine/`), métricas, migração |
 | CLI | `crates/relay-cli` | binário `relay` (`accounts`, `migrate`, `limits`, `usage`, ...) |
 | App | `src-tauri` | Tauri 2: comandos, watcher, render de markdown/diff |
-| Interface | `ui` | Leptos 0.7 (CSR) compilado para WASM pelo Trunk — **workspace próprio** |
+| Interface | `ui` | React 19 + Vite + TypeScript + Tailwind 4 + Framer Motion + lucide-react (pnpm) |
+| Interface antiga | `ui-leptos` | Leptos 0.7, **fora do build**: fica só como referência durante o port do chat e do painel |
 
 A configuração do app fica em `%APPDATA%\Relay\config.toml` (contas, regras pasta → conta,
 overrides e o caminho do `claude.exe`). A variável `RELAY_HOME` troca essa pasta, o que é
@@ -22,13 +23,15 @@ overrides e o caminho do `claude.exe`). A variável `RELAY_HOME` troca essa past
 ## Requisitos
 
 - **Windows 11** (o WebView2 já vem instalado; veja [WebView2](#webview2) para o instalador).
-- **Rust** estável com o alvo `wasm32-unknown-unknown`:
+- **Rust** estável.
+- **Node 20+** e **pnpm** (a interface é React/Vite):
   ```powershell
-  rustup target add wasm32-unknown-unknown
+  npm install -g pnpm
+  pnpm --dir ui install
   ```
-- **Trunk** e o **Tauri CLI**:
+- **Tauri CLI**:
   ```powershell
-  cargo install trunk tauri-cli --locked
+  cargo install tauri-cli --locked
   ```
 - **Claude Code** instalado (`claude.exe`). O app procura no `PATH` e em `~\.local\bin`; se não
   achar, a faixa de primeira execução deixa você escolher o arquivo (veja abaixo).
@@ -36,8 +39,16 @@ overrides e o caminho do `claude.exe`). A variável `RELAY_HOME` troca essa past
 ## Desenvolvimento
 
 ```powershell
-cargo tauri dev        # sobe o `trunk serve` (porta 1420) e o app com recarga
+cargo tauri dev        # sobe o `pnpm dev` (Vite, porta 1420) e o app com recarga
 cargo test --workspace # testes do núcleo, do CLI e dos comandos
+pnpm --dir ui build    # tsc --noEmit + vite build (a verificação da interface)
+```
+
+Dá para rodar as duas metades separadas, que é o que ajuda a depurar:
+
+```powershell
+pnpm --dir ui dev      # só a interface, em http://localhost:1420 (os comandos Tauri falham)
+cargo run -p relay-app # só o app; em debug ele carrega a interface do Vite acima
 ```
 
 Os testes marcados `#[ignore]` falam com o `claude.exe` de verdade e **gastam plano**. Rode só
@@ -87,6 +98,27 @@ O que o `tauri.conf.json` define hoje (não dá para comentar dentro de JSON, en
 | `windows.wix.upgradeCode` | `ca9ce8f6-…` | fixo, senão cada mudança de nome cria um app "novo" |
 | `windows.allowDowngrades` | `false` | não deixa instalar uma versão mais velha por cima |
 | `windows.webviewInstallMode` | `downloadBootstrapper` | veja [WebView2](#webview2) |
+
+### Janela sem moldura e vidro (Mica)
+
+A janela abre com `decorations: false` e `transparent: true`: a moldura do Windows não é
+desenhada e o **DWM** pinta o material por trás da interface. Quem cuida disso é
+`src-tauri/src/commands/window.rs`:
+
+| O que | Como |
+|---|---|
+| Material de fundo | **Mica** (`DWMWA_SYSTEMBACKDROP_TYPE`), com **Acrylic** como alternativa; se nenhum existir, `"none"` e a interface pinta fundo sólido |
+| Cantos arredondados | `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (sem isso, janela sem moldura tem canto quadrado) |
+| Borda e sombra | `DWMWA_USE_IMMERSIVE_DARK_MODE` + `DWMWA_BORDER_COLOR`, reaplicados quando o tema troca de claro para escuro |
+| Barra de título, botões e alças | desenhados pela interface (`ui/src/shell/`), usando `data-tauri-drag-region` e a API de janela do Tauri |
+
+As permissões de janela que isso exige estão em `src-tauri/capabilities/default.json`
+(`core:window:allow-start-dragging`, `allow-start-resize-dragging`, `allow-minimize`,
+`allow-toggle-maximize`, `allow-close`, ...). Sem elas a barra de título não funciona.
+
+O tema e o nível de efeitos ficam em `config.toml`, na seção `[ui]` — e não só no
+`localStorage` — porque o backend precisa saber se o tema é claro ou escuro **antes** de a
+interface carregar, para a janela não piscar na cor errada no primeiro quadro.
 
 ### Atalhos
 

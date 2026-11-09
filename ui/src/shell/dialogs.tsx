@@ -28,7 +28,7 @@ export function PickFolderButton({ onPicked, label = "Abrir pasta" }: { onPicked
   const [busy, setBusy] = useState(false);
   return (
     <Button
-      variant="glass"
+      variant="secondary"
       size="sm"
       icon={FolderPlus}
       loading={busy}
@@ -103,7 +103,7 @@ export function OpenFolderDialog({ picked, onClose }: { picked: PickedFolder | n
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
-          <Button variant="glass" onClick={() => void confirmar(false)} disabled={busy}>
+          <Button variant="secondary" onClick={() => void confirmar(false)} disabled={busy}>
             Só adicionar à lista
           </Button>
           <Button variant="primary" onClick={() => void confirmar(true)} loading={busy} data-autofocus>

@@ -2,9 +2,11 @@
  * Barra de título própria: marca, abas de conversa, seletor de tema e botões de janela.
  *
  * Detalhes que não são óbvios:
- * - `data-tauri-drag-region` fica no CONTÊINER e nos espaços vazios. Num elemento clicável ele
- *   engoliria o clique, então a aba chama `windowApi.startDragging()` à mão só quando o ponteiro
- *   realmente arrasta (`pointermove` com botão apertado).
+ * - `data-tauri-drag-region="deep"` no `<header>`: o `drag.js` do Tauri sobe a árvore a partir do
+ *   alvo e para no primeiro elemento clicável, então botões, abas e campos continuam recebendo o
+ *   clique, e o resto da barra arrasta a janela. A ABA é um elemento clicável (tem `tabindex`), e
+ *   por isso chama `windowApi.startDragging()` à mão — só depois de o ponteiro andar uns pixels
+ *   com o botão apertado, para não roubar o clique simples.
  * - A aba ativa é um `layoutId`: a placa de vidro **desliza** de uma aba para a outra.
  * - A aba que está gerando mostra a bolinha da conta pulsando. Quem liga isso é o chat, por
  *   `useApp.getState().setBusy(tabId, true/false)` (ver `stores/app.ts`).

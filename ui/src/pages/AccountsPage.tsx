@@ -10,6 +10,7 @@ import {
   CircleCheck,
   FolderOpen,
   Link,
+  Pencil,
   Plus,
   RefreshCw,
   Star,
@@ -26,8 +27,8 @@ import { ageMs, lines, resetIn } from "../lib/format";
 import { identityLabel, type AccountView, type MigrateProgress } from "../lib/types";
 import { fail, useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
-import { Button, IconButton } from "../components/Button";
-import { CardHeader, ErrorBox, GlassCard, Notice, Section, staggerCards } from "../components/Glass";
+import { Button, ButtonRow, IconButton } from "../components/Button";
+import { CardHeader, ErrorBox, GlassCard, Notice, Page, Section, staggerCards } from "../components/Glass";
 import { ColorInput, Field, Select, Switch, TextArea, TextInput } from "../components/controls";
 import { LimitRow } from "../components/Meter";
 import { ConfirmModal } from "../components/Modal";
@@ -201,7 +202,7 @@ function EditAccount({ account, onDone }: { account: AccountView; onDone: () => 
           <Button variant="primary" onClick={() => void salvar()}>
             Salvar
           </Button>
-          <Button variant="ghost" onClick={onDone}>
+          <Button variant="subtle" onClick={onDone}>
             Cancelar
           </Button>
         </div>
@@ -335,27 +336,30 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
         <div>{limites}</div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      {/* Hierarquia: 1 primário (a ação da conta), 1 secundário, o resto sutil, e o destrutivo
+          com a borda vermelha. Nada de `ghost` aqui: sem borda, estes viravam rótulo. */}
+      <ButtonRow className="mt-3 border-t border-line pt-3">
         <Button variant="primary" size="sm" icon={Link} disabled={a.login_in_progress} onClick={() => void chamar("login")}>
           Conectar conta
         </Button>
-        <Button variant="glass" size="sm" icon={RefreshCw} loading={busy} onClick={() => void chamar("status")}>
+        <Button variant="secondary" size="sm" icon={RefreshCw} loading={busy} onClick={() => void chamar("status")}>
           Status oficial
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setEditing((v) => !v)}>
+        <Button variant="subtle" size="sm" icon={editing ? X : Pencil} onClick={() => setEditing((v) => !v)}>
           {editing ? "Fechar edição" : "Editar"}
         </Button>
         {!a.is_default && (
-          <Button variant="ghost" size="sm" icon={Star} onClick={() => void chamar("default")}>
+          <Button variant="subtle" size="sm" icon={Star} onClick={() => void chamar("default")}>
             Tornar padrão
           </Button>
         )}
+        <span className="flex-1" />
         {!a.is_default && (
-          <Button variant="ghost" size="sm" icon={Trash2} className="text-danger-text" onClick={() => setConfirmRemove(true)}>
+          <Button variant="danger-outline" size="sm" icon={Trash2} onClick={() => setConfirmRemove(true)}>
             Remover
           </Button>
         )}
-      </div>
+      </ButtonRow>
 
       {statusJson && (
         <div className="mt-3">
@@ -554,7 +558,10 @@ export function AccountsPage() {
   const [adding, setAdding] = useState(false);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-7 py-6 pb-12">
+    // `<Page>` resolve a rolagem (o painel da aba é `overflow-hidden`) e a camada de conteúdo
+    // sobre o Mica. Ver o comentário do componente.
+    <Page>
+      <>
       <CardHeader
         icon={Users}
         title="Contas"
@@ -596,8 +603,9 @@ export function AccountsPage() {
               )}
             </dd>
           </dl>
-        </Section>
-      )}
-    </div>
+          </Section>
+        )}
+      </>
+    </Page>
   );
 }

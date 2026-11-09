@@ -75,7 +75,7 @@ export function WelcomePage() {
         <div className="w-[170px]">
           <PickFolderButton onPicked={setPicked} label="Abrir pasta" />
         </div>
-        <Button variant="glass" icon={Users} onClick={() => open({ kind: "accounts" })}>
+        <Button variant="secondary" icon={Users} onClick={() => open({ kind: "accounts" })}>
           Gerenciar contas
         </Button>
         <Button variant="ghost" icon={PieChart} onClick={() => open({ kind: "usage" })}>

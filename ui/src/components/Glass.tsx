@@ -83,6 +83,44 @@ export function CardHeader({
   );
 }
 
+/**
+ * Raiz de uma PÁGINA de conteúdo (Contas, Consumo, chat). Resolve duas coisas que todo mundo
+ * erra sozinho:
+ *
+ * 1. **Rolagem.** O painel da aba é `absolute inset-0 overflow-hidden`, então a página precisa
+ *    ser o contêiner de rolagem (`h-full overflow-y-auto`). Sem isso o conteúdo que passa da
+ *    altura da janela simplesmente some no rodapé.
+ * 2. **Contraste.** Aplica a camada `.layer` sobre o Mica. Texto corrido direto sobre o Mica
+ *    depende do papel de parede do usuário e pode cair para 1,1:1.
+ *
+ * **Contrato para a leva 2:** a visão de chat e o painel de consumo devem usar `<Page>` como
+ * raiz (ou, se precisarem de um layout próprio de duas áreas, aplicar `layer` + o contêiner de
+ * rolagem à mão, com `min-h-0` em todo flex do caminho).
+ */
+export function Page({
+  children,
+  maxWidth = 1100,
+  className,
+  bodyClassName,
+}: {
+  children: ReactNode;
+  /** Largura máxima do miolo. `0` = ocupa tudo (chat e painel largo). */
+  maxWidth?: number;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  return (
+    <div className={cn("layer h-full overflow-x-hidden overflow-y-auto", className)}>
+      <div
+        className={cn("mx-auto flex w-full flex-col gap-5 px-7 py-6 pb-14", bodyClassName)}
+        style={maxWidth ? { maxWidth } : undefined}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** Seção de página: título, descrição e conteúdo. Sem vidro — é só agrupamento. */
 export function Section({
   title,

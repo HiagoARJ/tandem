@@ -161,14 +161,23 @@ export function MiniLimits({ limits, className }: { limits: Limits | null | unde
   );
 }
 
-/** Linha de limite completa (tela de Contas): rótulo, barra larga, percentual e reset. */
+/**
+ * Linha de limite completa (tela de Contas): rótulo, percentual, barra e observação.
+ *
+ * O rótulo fica em CIMA da barra, não ao lado: rótulos como "Semanal (todos os modelos)" não
+ * cabiam numa coluna fixa e eram cortados no meio. Em cima, a linha inteira é dele.
+ */
 export function LimitRow({ label, percent, hint, warn }: { label: string; percent: number; hint?: ReactNode; warn?: boolean }) {
   return (
-    <div className="grid grid-cols-[150px_minmax(60px,1fr)_42px] items-center gap-2.5 text-sm">
-      <span className={cn("ellipsis", warn ? "text-warn-text" : "text-fg-2")}>{label}</span>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className={cn("min-w-0", warn ? "text-warn-text" : "text-fg-2")}>{label}</span>
+        <span className="tabular shrink-0" style={{ color: percent >= 75 ? levelColor(percent) : undefined }}>
+          {pct(percent)}
+        </span>
+      </div>
       <Meter percent={percent} label={label} className="w-full" />
-      <span className="tabular text-right">{pct(percent)}</span>
-      {hint && <span className="col-span-full -mt-1 text-xs text-muted">{hint}</span>}
+      {hint && <span className="text-xs text-muted">{hint}</span>}
     </div>
   );
 }

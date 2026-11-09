@@ -25,11 +25,13 @@ import {
   FolderX,
   Inbox,
   Pencil,
+  PieChart,
   Pin,
   PinOff,
   Plus,
   RefreshCw,
   TriangleAlert,
+  Users,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
@@ -40,7 +42,7 @@ import { highlight, relTime, fullTime } from "../lib/format";
 import type { AccountTree, PickedFolder, ProjectNode, SessionItem } from "../lib/types";
 import { fail, useApp } from "../stores/app";
 import { Badge, Counter, Dot } from "../components/Badge";
-import { Button, IconButton } from "../components/Button";
+import { IconButton } from "../components/Button";
 import { EmptyState, SkeletonRows } from "../components/Glass";
 import { SearchInput, TextInput, Switch } from "../components/controls";
 import { Tooltip } from "../components/Tooltip";
@@ -434,7 +436,7 @@ export function Sidebar() {
 
   return (
     <aside
-      className="glass-chrome relative z-20 flex w-[var(--w-sidebar)] shrink-0 flex-col border-r border-line"
+      className="glass-chrome relative z-20 flex min-h-0 w-[var(--w-sidebar)] shrink-0 flex-col border-r border-line"
       aria-label="Contas, projetos e conversas"
     >
       <div ref={busca} className="shrink-0 px-2.5 pt-2.5 pb-2">
@@ -462,19 +464,29 @@ export function Sidebar() {
         )}
       </div>
 
-      {/* Rodapé em duas linhas: "Abrir pasta" não cabe junto com os outros botões. */}
+      {/* Rodapé em duas linhas. A segunda linha é só de ÍCONES com dica de ferramenta: com
+          "Consumo" e "Contas" escritos por extenso, o rodapé estourava a largura da barra
+          lateral e o último botão era cortado (foi o que o usuário viu). */}
       <div className="flex shrink-0 flex-col gap-1.5 border-t border-line px-2.5 py-2">
         <PickFolderButton onPicked={setPicked} />
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-0.5">
           <Switch checked={showArchived} onChange={setShowArchived} label={<span className="text-xs">arquivadas</span>} />
-          <span className="flex-1" />
-          <IconButton icon={RefreshCw} label="Recarregar conversas" size={26} onClick={() => void reloadTree()} className={cn(treeLoading && "spin-slow")} />
-          <Button variant="ghost" size="sm" onClick={() => open({ kind: "usage" })}>
-            Consumo
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => open({ kind: "accounts" })}>
-            Contas
-          </Button>
+          <span className="min-w-2 flex-1" />
+          <Tooltip content="Recarregar conversas">
+            <IconButton
+              icon={RefreshCw}
+              label="Recarregar conversas"
+              size={28}
+              onClick={() => void reloadTree()}
+              className={cn(treeLoading && "[&>svg]:animate-spin")}
+            />
+          </Tooltip>
+          <Tooltip content="Consumo — tokens, custo e limites por conta">
+            <IconButton icon={PieChart} label="Consumo" size={28} onClick={() => open({ kind: "usage" })} />
+          </Tooltip>
+          <Tooltip content="Contas — login, cores, regras de pasta">
+            <IconButton icon={Users} label="Contas" size={28} onClick={() => open({ kind: "accounts" })} />
+          </Tooltip>
         </div>
       </div>
 
