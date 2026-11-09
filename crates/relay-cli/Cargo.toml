@@ -1,0 +1,16 @@
+[package]
+name = "relay-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "relay"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+relay-core = { path = "../relay-core" }
+serde_json.workspace = true

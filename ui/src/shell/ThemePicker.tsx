@@ -1,0 +1,177 @@
+/**
+ * Seletor de tema e de nível de efeitos, na barra de título.
+ *
+ * O que faz dele mais que um `<select>`:
+ * - **prévia ao passar o mouse**: o tema é aplicado na tela inteira, sem gravar nada; sair do
+ *   menu volta ao escolhido. É o `previewTheme` do motor de temas;
+ * - troca instantânea e animada: os tokens são variáveis CSS, então trocar `data-theme` repinta
+ *   tudo no mesmo quadro — as transições de cor dos componentes fazem o resto;
+ * - diz o que está acontecendo com a janela: mostra "Mica", "Acrylic" ou "sem vidro", porque é
+ *   informação que o usuário quer quando o efeito não aparece.
+ */
+
+import { AnimatePresence, motion } from "motion/react";
+import { Check, Palette, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { cn } from "../lib/cn";
+import { panelVariants, pop, stagger } from "../lib/motion";
+import { FX, THEMES, useTheme } from "../stores/theme";
+import { IconButton } from "../components/Button";
+
+/** Três bolinhas com as cores do tema (a amostra do menu). */
+function Swatch({ colors, active }: { colors: [string, string, string]; active: boolean }) {
+  return (
+    <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border", active ? "border-accent-text" : "border-line")}>
+      <span className="relative block h-4 w-4">
+        {colors.map((c, i) => (
+          <span
+            key={i}
+            className="absolute h-2.5 w-2.5 rounded-full"
+            // Três círculos sobrepostos em triângulo: dá para ler as três cores em 16px.
+            style={{ background: c, left: i === 1 ? 6 : i === 2 ? 3 : 0, top: i === 2 ? 6 : 0, opacity: 0.95 }}
+          />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+export function ThemePicker() {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const btn = useRef<HTMLDivElement>(null);
+  const chosen = useTheme((s) => s.chosen);
+  const fx = useTheme((s) => s.fx);
+  const backdrop = useTheme((s) => s.backdrop);
+  const setTheme = useTheme((s) => s.setTheme);
+  const setFx = useTheme((s) => s.setFx);
+  const previewTheme = useTheme((s) => s.previewTheme);
+
+  // Fecha no Escape e no clique fora. Sair do menu sem escolher cancela a prévia.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        previewTheme(null);
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.("[data-theme-menu], [data-theme-button]")) {
+        setOpen(false);
+        previewTheme(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [open, previewTheme]);
+
+  const abrir = () => {
+    const r = btn.current?.getBoundingClientRect();
+    if (r) setPos({ x: Math.max(8, Math.min(window.innerWidth - 296, r.right - 288)), y: r.bottom + 8 });
+    setOpen((v) => !v);
+  };
+
+  const backdropLabel = backdrop === "mica" ? "Mica" : backdrop === "acrylic" ? "Acrylic" : "sem vidro";
+
+  return (
+    <>
+      <div ref={btn} data-theme-button className="flex">
+        <IconButton icon={Palette} label={`Tema e efeitos (${backdropLabel})`} onClick={abrir} size={28} />
+      </div>
+      {createPortal(
+        <AnimatePresence>
+          {open && pos && (
+            <motion.div
+              data-theme-menu
+              role="menu"
+              aria-label="Tema e efeitos"
+              className="glass-4 fixed z-[80] w-72 overflow-hidden rounded-2xl p-1.5"
+              style={{ left: pos.x, top: pos.y }}
+              variants={panelVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={pop}
+              // Sair do menu inteiro cancela a prévia; sair de um item para o outro não.
+              onPointerLeave={() => previewTheme(null)}
+            >
+              <div className="px-2 pt-1 pb-1.5 text-2xs font-semibold tracking-wide text-muted uppercase">Tema</div>
+              {THEMES.map((t, i) => {
+                const ativo = t.id === chosen;
+                return (
+                  <motion.button
+                    key={t.id}
+                    role="menuitemradio"
+                    aria-checked={ativo}
+                    type="button"
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: stagger(i, 0.025, 0.15) }}
+                    onPointerEnter={() => previewTheme(t.id)}
+                    onFocus={() => previewTheme(t.id)}
+                    onClick={() => {
+                      setTheme(t.id);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors",
+                      ativo ? "bg-row-active" : "hover:bg-row-hover",
+                    )}
+                  >
+                    <Swatch colors={t.swatch} active={ativo} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-medium text-fg">{t.name}</span>
+                      <span className="block text-2xs text-muted">{t.hint}</span>
+                    </span>
+                    {ativo && <Check size={14} className="shrink-0 text-accent-text" />}
+                  </motion.button>
+                );
+              })}
+
+              <div className="mt-1.5 border-t border-line px-2 pt-2 pb-1.5 text-2xs font-semibold tracking-wide text-muted uppercase">
+                Efeitos
+              </div>
+              {FX.map((f) => {
+                const ativo = f.id === fx;
+                return (
+                  <button
+                    key={f.id}
+                    role="menuitemradio"
+                    aria-checked={ativo}
+                    type="button"
+                    onClick={() => setFx(f.id)}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors",
+                      ativo ? "bg-row-active" : "hover:bg-row-hover",
+                    )}
+                  >
+                    <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border", ativo ? "border-accent-text text-accent-text" : "border-line text-muted")}>
+                      <Sparkles size={14} strokeWidth={f.id === "full" ? 2.2 : f.id === "subtle" ? 1.8 : 1.4} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-medium text-fg">{f.name}</span>
+                      <span className="block text-2xs text-muted">{f.hint}</span>
+                    </span>
+                    {ativo && <Check size={14} className="shrink-0 text-accent-text" />}
+                  </button>
+                );
+              })}
+
+              <div className="mt-1 border-t border-line px-2 py-1.5 text-2xs text-muted">
+                Janela: <span className="text-fg-2">{backdropLabel}</span>
+                {backdrop === "none" && " — o Windows não ofereceu Mica nem Acrylic, ou os efeitos estão desligados."}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
+  );
+}

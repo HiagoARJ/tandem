@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões da janela principal: núcleo do Tauri (eventos, janela), notificações e diálogos de arquivo/pasta. A janela é sem moldura (decorations: false), então a interface precisa das permissões de arrastar, minimizar, maximizar, fechar e redimensionar — é a barra de título própria que faz isso. Os comandos do app são liberados por padrão.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "notification:default",
+    "dialog:allow-open",
+    "dialog:allow-message",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-theme",
+    "core:window:allow-is-focused"
+  ]
+}

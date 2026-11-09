@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/relay-core", "crates/relay-cli", "src-tauri"]
+# `ui` é a interface React (Vite + pnpm), não é crate Rust.
+# `ui-leptos` é a interface antiga (Leptos/WASM), mantida fora do build só como referência
+# durante o port para React. Tem workspace próprio, então fica de fora deste aqui.
+exclude = ["ui", "ui-leptos"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+dirs = "5"
+rayon = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+toml = "0.8"

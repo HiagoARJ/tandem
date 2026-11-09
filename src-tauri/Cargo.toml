@@ -1,0 +1,44 @@
+[package]
+name = "relay-app"
+description = "Relay: várias contas do Claude Code ao mesmo tempo (app gráfico)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "relay-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+relay-core = { path = "../crates/relay-core" }
+notify = "8"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+tauri = { version = "2", features = [] }
+# Notificações do Windows (alertas de limite, resposta pronta, aprovação pendente).
+tauri-plugin-notification = "2"
+# Diálogos nativos de arquivo/pasta (primeira execução: escolher o claude.exe; "Abrir pasta").
+tauri-plugin-dialog = "2"
+# Chat: busca de arquivos para @-menções respeitando .gitignore, e diff das edições.
+ignore = "0.4"
+similar = "2"
+
+# Vidro real da janela no Windows 11 (Mica/Acrylic) e cantos arredondados via DWM.
+# Só entram no Windows: em outros sistemas o app compila sem o efeito.
+[target.'cfg(windows)'.dependencies]
+window-vibrancy = "0.8"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+# O HWND vem daqui (e não de `window.hwnd()`) para não depender da versão do crate `windows`
+# que o Tauri usa por dentro. É a mesma versão que o Tauri e o window-vibrancy já pedem.
+raw-window-handle = { version = "0.6", features = ["std"] }
+
+[dev-dependencies]
+tempfile.workspace = true

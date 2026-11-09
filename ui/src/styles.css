@@ -1,0 +1,1080 @@
+/* =============================================================================================
+   Relay — design system "liquid glass"
+   =============================================================================================
+
+   Três camadas, nesta ordem:
+
+   1. INVARIANTES (`:root`): tipografia, raios, espaçamento, elevação, movimento e as DERIVAÇÕES
+      do vidro. Nada aqui muda de tema para tema.
+   2. PALETAS: um bloco por tema, que redefine só cores. Como as derivações do vidro são
+      `color-mix` em cima de `--glass-tint`, trocar o tema troca o vidro inteiro de graça.
+   3. NÍVEL DE EFEITOS (`[data-fx]`): `full` (padrão), `subtle` (metade do desfoque, sem brilhos
+      animados) e `off` (sem `backdrop-filter`, fundos sólidos, animações desligadas).
+
+   Quem escreve isso no `<html>` é o motor de temas (`src/stores/theme.ts`):
+
+     data-theme="aurora|tahoe|sunset|ocean|forest|mono"
+     data-mode="dark|light"     (resolvido; só o tema `tahoe` muda com o do Windows)
+     data-fx="full|subtle|off"
+     data-motion="full|reduced" (`reduced` também vem de `prefers-reduced-motion`)
+     data-backdrop="mica|acrylic|none"  (o que o Rust conseguiu aplicar na janela)
+
+   REGRAS QUE NÃO SE NEGOCIAM
+   - Contraste: todo token `--text-*` e `--*-text` passa 4.5:1, e a paleta categórica passa 3:1,
+     medidos no PIOR CASO — vidro do nível 1 (o menos opaco) sobre papel de parede branco puro
+     (temas escuros) ou preto puro (tema claro). O script da verificação está no relatório.
+   - `backdrop-filter` só em CONTÊINER. Nunca numa linha de lista rolável: cada elemento com
+     `backdrop-filter` é uma camada de composição, e 300 projetos na barra lateral viram 300.
+     Linha de lista usa cor translúcida comum (`--row-hover`), que não custa nada.
+   - Anime só `transform` e `opacity`. `filter`/`backdrop-filter`/`width` animados derrubam o FPS.
+
+   ============================================================================================= */
+
+@import "tailwindcss";
+
+/* Variantes para escrever `light:` e `fx-off:` nas classes do Tailwind. O modo é resolvido em JS
+   e escrito em `data-mode`, então o CSS nunca precisa consultar `prefers-color-scheme` (o script
+   em `index.html` já pinta o primeiro quadro com o valor certo). */
+@custom-variant light (&:where([data-mode="light"], [data-mode="light"] *));
+@custom-variant fxoff (&:where([data-fx="off"], [data-fx="off"] *));
+
+/* =============================================================================================
+   1. INVARIANTES
+   ============================================================================================= */
+
+:root {
+  /* ---- tipografia ------------------------------------------------------------------------ */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  /* Escala afinada ao texto, como no app de referência do usuário: não é múltiplo de 4, é o
+     tamanho em que cada papel fica legível. 13px é o corpo da interface. */
+  --fs-50: 10.5px; /* selo minúsculo, contador */
+  --fs-75: 11.5px; /* rótulo, metadado */
+  --fs-100: 12.5px; /* texto secundário, linha de lista densa */
+  --fs-200: 13.5px; /* CORPO */
+  --fs-300: 15px; /* título de cartão */
+  --fs-400: 17px; /* título de diálogo */
+  --fs-500: 21px; /* título de página */
+  --fs-600: 28px; /* número herói */
+  --lh-tight: 1.2;
+  --lh-snug: 1.35;
+  --lh-body: 1.5;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* ---- raios ----------------------------------------------------------------------------- */
+  --r-xs: 5px; /* caixa de seleção, selo */
+  --r-sm: 8px; /* botão pequeno, chip */
+  --r-md: 10px; /* botão padrão, campo, item de lista */
+  --r-lg: 14px; /* cartão */
+  --r-xl: 18px; /* painel */
+  --r-2xl: 22px; /* diálogo, menu flutuante */
+  --r-pill: 999px;
+  /* Raio interno da janela: acompanha o canto arredondado que o DWM desenha (8px no Win 11).
+     Quando maximizada a janela não tem canto, então o motor de temas zera isso. */
+  --r-window: 8px;
+
+  /* ---- espaçamento ----------------------------------------------------------------------- */
+  /* O jeito normal é usar as utilidades do Tailwind (`p-2`, `gap-3`). Estes tokens existem para
+     `calc()` e `style={{...}}`, onde a utilidade não serve. */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 20px;
+  --sp-8: 24px;
+  --sp-9: 32px;
+  --sp-10: 48px;
+
+  /* ---- medidas da casca ------------------------------------------------------------------ */
+  --h-titlebar: 42px;
+  --h-statusbar: 30px;
+  --w-sidebar: 300px;
+  /* Espessura da alça invisível de redimensionar nas bordas (a janela não tem moldura). */
+  --w-resize: 6px;
+
+  /* ---- movimento ------------------------------------------------------------------------- */
+  --d-fast: 120ms;
+  --d-med: 220ms;
+  --d-slow: 360ms;
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* ease-out-expo: a curva de saída do app de referência; é o que dá a sensação de "chegou". */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Mola em CSS, para o que aparece. Em React prefira as molas de verdade do Framer Motion
+     (`src/lib/motion.ts`), que têm física e interrompem bem. */
+  --ease-spring: cubic-bezier(0.22, 1.4, 0.36, 1);
+
+  /* ---- derivações do vidro --------------------------------------------------------------- */
+  /* Quatro níveis. Quanto maior o nível, mais opaco e mais alto: um nível funciona sobre o Mica
+     e também sobre outro nível, porque cada um é mais opaco que o de baixo.
+       1 — casca sobre o Mica: barra de título, barra lateral, barra de status
+       2 — painel/cartão dentro da casca
+       3 — cartão em destaque, popover, menu de contexto
+       4 — diálogo, seletor de tema, qualquer coisa que flutue sobre tudo
+     As porcentagens são o que a verificação de contraste aprovou; abaixar o nível 1 de 78%
+     derruba o texto terciário abaixo de 4.5:1 num papel de parede claro. */
+  --glass-1: color-mix(in srgb, var(--glass-tint) 78%, transparent);
+  --glass-2: color-mix(in srgb, var(--glass-tint) 85%, transparent);
+  --glass-3: color-mix(in srgb, var(--glass-tint) 90%, transparent);
+  --glass-4: color-mix(in srgb, var(--glass-tint) 95%, transparent);
+
+  --glass-blur-1: 22px;
+  --glass-blur-2: 16px;
+  --glass-blur-3: 14px;
+  --glass-blur-4: 26px;
+  /* O `saturate` é o que faz parecer vidro e não plástico fosco: a cor que está atrás vaza
+     intensificada. É o detalhe que o usuário gosta no tema de desktop dele. */
+  --glass-sat: 165%;
+
+  --glass-filter-1: blur(var(--glass-blur-1)) saturate(var(--glass-sat));
+  --glass-filter-2: blur(var(--glass-blur-2)) saturate(var(--glass-sat));
+  --glass-filter-3: blur(var(--glass-blur-3)) saturate(var(--glass-sat));
+  --glass-filter-4: blur(var(--glass-blur-4)) saturate(var(--glass-sat));
+
+  /* Bordas: derivadas do texto, então funcionam no claro e no escuro sem redefinir nada. */
+  --line-faint: color-mix(in srgb, var(--text-1) 7%, transparent);
+  --line: color-mix(in srgb, var(--text-1) 12%, transparent);
+  --line-strong: color-mix(in srgb, var(--text-1) 22%, transparent);
+
+  /* Brilho interno (reflexo especular estático): uma linha clara na aresta de cima e uma sombra
+     na de baixo. É isso que dá volume à placa de vidro. */
+  --glass-inset: inset 0 1px 0 color-mix(in srgb, var(--text-1) 15%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--glass-tint) 70%, transparent);
+  --glass-inset-strong: inset 0 1px 0 color-mix(in srgb, var(--text-1) 24%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--glass-tint) 80%, transparent);
+
+  /* ---- elevação -------------------------------------------------------------------------- */
+  --e-1: 0 1px 2px color-mix(in srgb, var(--shadow-color) 22%, transparent);
+  --e-2: 0 2px 6px -1px color-mix(in srgb, var(--shadow-color) 26%, transparent),
+    0 1px 2px color-mix(in srgb, var(--shadow-color) 16%, transparent);
+  --e-3: 0 10px 30px -12px color-mix(in srgb, var(--shadow-color) 48%, transparent),
+    0 2px 8px -2px color-mix(in srgb, var(--shadow-color) 24%, transparent);
+  --e-4: 0 24px 60px -18px color-mix(in srgb, var(--shadow-color) 60%, transparent),
+    0 4px 14px -4px color-mix(in srgb, var(--shadow-color) 30%, transparent);
+
+  /* ---- superfícies sólidas --------------------------------------------------------------- */
+  /* Usadas quando não há vidro (`data-fx="off"`, ou Mica indisponível) e como fundo de controle
+     dentro de um painel já envidraçado. Derivam do tint misturado com o texto, então clareiam
+     nos temas escuros e escurecem no claro, sem bloco por tema. */
+  --surface-0: var(--app-bg);
+  --surface-1: color-mix(in srgb, var(--glass-tint) 96%, var(--text-1));
+  --surface-2: color-mix(in srgb, var(--glass-tint) 92%, var(--text-1));
+  --surface-3: color-mix(in srgb, var(--glass-tint) 87%, var(--text-1));
+  --surface-4: color-mix(in srgb, var(--glass-tint) 82%, var(--text-1));
+
+  /* Estados de linha de lista. Translúcidos e BARATOS: nenhum `backdrop-filter` aqui. */
+  --row-hover: color-mix(in srgb, var(--text-1) 6%, transparent);
+  --row-active: color-mix(in srgb, var(--text-1) 10%, transparent);
+  --row-press: color-mix(in srgb, var(--text-1) 14%, transparent);
+
+  /* ---- acento da conta ------------------------------------------------------------------- */
+  /* `--acc` é a cor da conta (`AccountView.color`), escrita inline:
+       <section style={{ ["--acc" as string]: account.color }}>
+     Tudo dentro herda. O padrão é o acento do tema, então um componente que use `--acc` sem
+     estar numa conta não fica sem cor. As variações abaixo é que se usam na prática — `--acc`
+     cru só em bolinha e barra, porque uma cor escolhida pelo usuário pode ser ilegível. */
+  --acc: var(--accent);
+  --acc-soft: color-mix(in srgb, var(--acc) 16%, transparent);
+  --acc-softer: color-mix(in srgb, var(--acc) 9%, transparent);
+  --acc-line: color-mix(in srgb, var(--acc) 42%, transparent);
+  --acc-glow: color-mix(in srgb, var(--acc) 55%, transparent);
+  /* Versão legível para TEXTO e ÍCONE: puxa a cor da conta na direção do texto do tema. Sem
+     isso, uma conta azul-escuro desaparece num tema escuro. */
+  --acc-text: color-mix(in srgb, var(--acc) 62%, var(--text-1));
+
+  /* ---- reflexo que segue o cursor (classe `.lustre`) ------------------------------------- */
+  /* `--mx`/`--my` são escritos pelo ouvinte global em `src/stores/theme.ts`. O padrão fora da
+     tela mantém o brilho invisível até o mouse chegar. */
+  --mx: -999px;
+  --my: -999px;
+  --lustre-size: 180px;
+  --lustre-alpha: 0.1;
+
+  color-scheme: dark;
+  accent-color: var(--accent);
+}
+
+/* =============================================================================================
+   2. PALETAS
+   ---------------------------------------------------------------------------------------------
+   Cada bloco define só cores:
+     --app-bg      fundo opaco da janela (quando não há vidro) e cor das auroras de fundo
+     --glass-tint  cor do vidro (as 4 camadas saem daí)
+     --shadow-color  tinta das sombras
+     --text-1/2/3  três níveis de ênfase. Todos ≥ 4.5:1 no pior caso de vidro.
+     --accent / --accent-2 / --accent-3     PREENCHIMENTO (botão, barra, bolinha)
+     --accent-text / -2-text / -3-text      TEXTO E ÍCONE (variante clara/escura o bastante)
+     --accent-fg   texto em cima do preenchimento do acento
+     --ok/--warn/--danger/--info (+ -text, -soft)   semânticos
+     --cat-1..8    paleta categórica de gráfico
+     --aurora-1/2  manchas de luz do fundo da janela
+   ============================================================================================= */
+
+/* ---- aurora (padrão): escuro e vibrante, violeta + ciano + magenta ------------------------ */
+:root,
+:root[data-theme="aurora"] {
+  color-scheme: dark;
+  --app-bg: #0b0a10;
+  --glass-tint: #15121f;
+  --shadow-color: #000000;
+
+  --text-1: #f4f1fb;
+  --text-2: #cbc4dd;
+  --text-3: #b9b3c9;
+
+  --accent: #7c3aed;
+  --accent-text: #c4b5fd;
+  --accent-fg: #ffffff;
+  --accent-2: #0e7490;
+  --accent-2-text: #7dd3fc;
+  --accent-3: #be185d;
+  --accent-3-text: #f9a8d4;
+
+  --aurora-1: color-mix(in srgb, #8b5cf6 22%, transparent);
+  --aurora-2: color-mix(in srgb, #22d3ee 14%, transparent);
+  --aurora-3: color-mix(in srgb, #ec4899 12%, transparent);
+}
+
+/* ---- tahoe: vidro neutro, acompanha o claro/escuro do Windows ----------------------------- */
+:root[data-theme="tahoe"] {
+  color-scheme: dark;
+  --app-bg: #0e0f12;
+  --glass-tint: #17181c;
+  --shadow-color: #000000;
+
+  --text-1: #f2f2f4;
+  --text-2: #c7c8cd;
+  --text-3: #b9bac0;
+
+  --accent: #1d4ed8;
+  --accent-text: #97bdf9;
+  --accent-fg: #ffffff;
+  --accent-2: #0e7490;
+  --accent-2-text: #7dd3fc;
+  --accent-3: #6d28d9;
+  --accent-3-text: #c3b6f7;
+
+  --aurora-1: color-mix(in srgb, #60a5fa 14%, transparent);
+  --aurora-2: color-mix(in srgb, #a78bfa 10%, transparent);
+  --aurora-3: transparent;
+}
+
+:root[data-theme="tahoe"][data-mode="light"] {
+  color-scheme: light;
+  --app-bg: #f3f3f7;
+  --glass-tint: #f7f7fa;
+  --shadow-color: #141420;
+
+  --text-1: #15161a;
+  --text-2: #43454d;
+  --text-3: #4d4f57;
+
+  --accent: #1d4ed8;
+  --accent-text: #1944bb;
+  --accent-fg: #ffffff;
+  --accent-2: #0b5f77;
+  --accent-2-text: #02537f;
+  --accent-3: #6d28d9;
+  --accent-3-text: #6223c6;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  /* Paleta categórica do modo claro (a escura não passaria 3:1 aqui). */
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #2563eb 10%, transparent);
+  --aurora-2: color-mix(in srgb, #7c3aed 7%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- sunset: escuro quente, laranja + coral + âmbar -------------------------------------- */
+:root[data-theme="sunset"] {
+  color-scheme: dark;
+  --app-bg: #130b0d;
+  --glass-tint: #1d1114;
+  --shadow-color: #000000;
+
+  --text-1: #fdf1ec;
+  --text-2: #e0c8bd;
+  --text-3: #c7b2aa;
+
+  --accent: #c2410c;
+  --accent-text: #fdba74;
+  --accent-fg: #ffffff;
+  --accent-2: #be123c;
+  --accent-2-text: #fca5a5;
+  --accent-3: #a16207;
+  --accent-3-text: #fcd34d;
+
+  --info: #c2410c;
+  --info-text: #fdba74;
+
+  --aurora-1: color-mix(in srgb, #fb923c 20%, transparent);
+  --aurora-2: color-mix(in srgb, #f43f5e 14%, transparent);
+  --aurora-3: color-mix(in srgb, #fbbf24 12%, transparent);
+}
+
+/* ---- ocean: escuro frio, ciano + turquesa + índigo --------------------------------------- */
+:root[data-theme="ocean"] {
+  color-scheme: dark;
+  --app-bg: #070e14;
+  --glass-tint: #0b1620;
+  --shadow-color: #000000;
+
+  --text-1: #eef7fb;
+  --text-2: #bed4e0;
+  --text-3: #a3b9c7;
+
+  --accent: #0369a1;
+  --accent-text: #7dd3fc;
+  --accent-fg: #ffffff;
+  --accent-2: #0f766e;
+  --accent-2-text: #5eead4;
+  --accent-3: #4338ca;
+  --accent-3-text: #a5b4fc;
+
+  --info: #0369a1;
+  --info-text: #7dd3fc;
+
+  --aurora-1: color-mix(in srgb, #22d3ee 18%, transparent);
+  --aurora-2: color-mix(in srgb, #2dd4bf 13%, transparent);
+  --aurora-3: color-mix(in srgb, #6366f1 12%, transparent);
+}
+
+/* ---- forest: escuro verde, esmeralda + lima + turquesa ----------------------------------- */
+:root[data-theme="forest"] {
+  color-scheme: dark;
+  --app-bg: #090f0b;
+  --glass-tint: #0e1711;
+  --shadow-color: #000000;
+
+  --text-1: #eff6ee;
+  --text-2: #c3d6c3;
+  --text-3: #a9bcaa;
+
+  --accent: #15803d;
+  --accent-text: #86efac;
+  --accent-fg: #ffffff;
+  --accent-2: #4d7c0f;
+  --accent-2-text: #a3e635;
+  --accent-3: #0f766e;
+  --accent-3-text: #5eead4;
+
+  --aurora-1: color-mix(in srgb, #34d399 18%, transparent);
+  --aurora-2: color-mix(in srgb, #a3e635 12%, transparent);
+  --aurora-3: color-mix(in srgb, #2dd4bf 10%, transparent);
+}
+
+/* ---- mono: cinza puro, sem matiz. Para quem acha os outros demais. ----------------------- */
+:root[data-theme="mono"] {
+  color-scheme: dark;
+  --app-bg: #0d0d0f;
+  --glass-tint: #141416;
+  --shadow-color: #000000;
+
+  --text-1: #f4f4f5;
+  --text-2: #c9c9cc;
+  --text-3: #b6b6ba;
+
+  --accent: #3f3f46;
+  --accent-text: #e4e4e7;
+  --accent-fg: #fafafa;
+  --accent-2: #52525b;
+  --accent-2-text: #b5b5bc;
+  --accent-3: #18181b;
+  --accent-3-text: #fafafa;
+
+  --info: #3f3f46;
+  --info-text: #d4d4d8;
+
+  /* Sem aurora: o tema é deliberadamente sem cor. */
+  --aurora-1: color-mix(in srgb, #ffffff 5%, transparent);
+  --aurora-2: transparent;
+  --aurora-3: transparent;
+}
+
+/* ---- semânticos e paleta categórica: padrão (modo escuro) -------------------------------- */
+/* Vêm depois das paletas para valerem como padrão, e antes de `tahoe[light]`… que é mais
+   específico, então ganha de qualquer forma. Um tema que queira outro semântico redefine no
+   próprio bloco (o `sunset` faz isso com `--info`). */
+:root {
+  --ok: #047857;
+  --ok-text: #5eead4;
+  --warn: #a16207;
+  --warn-text: #fcd34d;
+  --danger: #b91c1c;
+  --danger-text: #fda4af;
+  --info: #1d4ed8;
+  --info-text: #93c5fd;
+  --on-semantic: #ffffff;
+
+  --ok-soft: color-mix(in srgb, var(--ok-text) 16%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn-text) 16%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger-text) 16%, transparent);
+  --info-soft: color-mix(in srgb, var(--info-text) 16%, transparent);
+
+  --cat-1: #949efb;
+  --cat-2: #22d3ee;
+  --cat-3: #34d399;
+  --cat-4: #fbbf24;
+  --cat-5: #f87171;
+  --cat-6: #f472b6;
+  --cat-7: #a78bfa;
+  --cat-8: #a3e635;
+
+  /* Trilha de barra de progresso e eixo/grade de gráfico. */
+  --track: color-mix(in srgb, var(--text-1) 11%, transparent);
+  --viz-grid: color-mix(in srgb, var(--text-1) 9%, transparent);
+  --viz-axis: var(--text-3);
+}
+
+/* =============================================================================================
+   3. NÍVEL DE EFEITOS
+   ============================================================================================= */
+
+/* `subtle`: metade do desfoque e sem brilho animado. Para máquina média, ou para quem acha o
+   vidro cheio demais. O visual continua sendo vidro. */
+:root[data-fx="subtle"] {
+  --glass-blur-1: 10px;
+  --glass-blur-2: 8px;
+  --glass-blur-3: 7px;
+  --glass-blur-4: 12px;
+  --glass-sat: 130%;
+  --lustre-alpha: 0.055;
+  --d-slow: 260ms;
+}
+
+/* `off`: nada de `backdrop-filter`, nada de animação, fundo sólido. Para máquina fraca — e é
+   também o que roda quando o Windows não tem Mica nem Acrylic (aí o Rust devolve
+   `data-backdrop="none"` e a janela já é opaca). */
+:root[data-fx="off"] {
+  --glass-1: var(--surface-1);
+  --glass-2: var(--surface-2);
+  --glass-3: var(--surface-3);
+  --glass-4: var(--surface-4);
+  --glass-filter-1: none;
+  --glass-filter-2: none;
+  --glass-filter-3: none;
+  --glass-filter-4: none;
+  --glass-inset: none;
+  --glass-inset-strong: none;
+  --lustre-alpha: 0;
+  --d-fast: 1ms;
+  --d-med: 1ms;
+  --d-slow: 1ms;
+}
+
+/* Movimento reduzido: vem do nível `off` OU do `prefers-reduced-motion` do Windows (o motor de
+   temas escreve `data-motion="reduced"` nos dois casos). O vidro continua; só o movimento para.
+   O Framer Motion também é avisado, por `<MotionConfig reducedMotion>` em `App.tsx`. */
+:root[data-motion="reduced"] {
+  --d-fast: 1ms;
+  --d-med: 1ms;
+  --d-slow: 1ms;
+}
+
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* =============================================================================================
+   4. PONTE COM O TAILWIND
+   ---------------------------------------------------------------------------------------------
+   `@theme inline` transforma token em utilidade: `--color-fg` vira `text-fg`, `bg-fg`,
+   `border-fg`; `--radius-lg` vira `rounded-lg`. `inline` é o que faz a utilidade apontar para a
+   variável (e não copiar o valor), que é o que deixa o tema trocar em tempo real.
+   ============================================================================================= */
+
+@theme inline {
+  /* cores */
+  --color-fg: var(--text-1);
+  --color-fg-2: var(--text-2);
+  --color-muted: var(--text-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-faint: var(--line-faint);
+  --color-app: var(--app-bg);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-surface-4: var(--surface-4);
+
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-2: var(--accent-2);
+  --color-accent-2-text: var(--accent-2-text);
+  --color-accent-3: var(--accent-3);
+  --color-accent-3-text: var(--accent-3-text);
+  --color-accent-soft: color-mix(in srgb, var(--accent-text) 16%, transparent);
+
+  --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-text: var(--info-text);
+  --color-info-soft: var(--info-soft);
+  --color-on-semantic: var(--on-semantic);
+
+  /* acento da conta */
+  --color-acc: var(--acc);
+  --color-acc-text: var(--acc-text);
+  --color-acc-soft: var(--acc-soft);
+  --color-acc-softer: var(--acc-softer);
+  --color-acc-line: var(--acc-line);
+
+  /* gráficos */
+  --color-cat-1: var(--cat-1);
+  --color-cat-2: var(--cat-2);
+  --color-cat-3: var(--cat-3);
+  --color-cat-4: var(--cat-4);
+  --color-cat-5: var(--cat-5);
+  --color-cat-6: var(--cat-6);
+  --color-cat-7: var(--cat-7);
+  --color-cat-8: var(--cat-8);
+  --color-track: var(--track);
+
+  /* estados de linha */
+  --color-row-hover: var(--row-hover);
+  --color-row-active: var(--row-active);
+
+  /* tipografia */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  /* A escala do Tailwind é substituída pela nossa. O par `--text-X--line-height` é obrigatório:
+     sem ele a utilidade `text-sm` traria a altura de linha padrão do Tailwind, que não combina
+     com estes tamanhos. */
+  --text-2xs: var(--fs-50);
+  --text-2xs--line-height: var(--lh-snug);
+  --text-xs: var(--fs-75);
+  --text-xs--line-height: var(--lh-snug);
+  --text-sm: var(--fs-100);
+  --text-sm--line-height: var(--lh-body);
+  --text-base: var(--fs-200);
+  --text-base--line-height: var(--lh-body);
+  --text-lg: var(--fs-300);
+  --text-lg--line-height: var(--lh-snug);
+  --text-xl: var(--fs-400);
+  --text-xl--line-height: var(--lh-snug);
+  --text-2xl: var(--fs-500);
+  --text-2xl--line-height: var(--lh-tight);
+  --text-3xl: var(--fs-600);
+  --text-3xl--line-height: var(--lh-tight);
+
+  /* raios */
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-2xl);
+
+  /* sombras */
+  --shadow-e1: var(--e-1);
+  --shadow-e2: var(--e-2);
+  --shadow-e3: var(--e-3);
+  --shadow-e4: var(--e-4);
+
+  /* Transição padrão das utilidades (`transition-colors`, `transition`...): já sai com a nossa
+     duração e a nossa curva, então `transition-colors` sozinho basta na maioria dos casos. */
+  --default-transition-duration: var(--d-fast);
+  --default-transition-timing-function: var(--ease-std);
+}
+
+/* =============================================================================================
+   5. BASE
+   ============================================================================================= */
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  /* A janela é transparente e sem moldura: o fundo é o Mica, desenhado pelo DWM. Qualquer cor
+     opaca aqui tapa o vidro. O `:root[data-backdrop="none"]` abaixo é o caminho de degradação. */
+  background: transparent;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-family: var(--font-sans);
+  font-size: var(--fs-200);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  /* Nada de seleção de texto na casca; o conteúdo (chat, tabelas) libera onde precisa. */
+  user-select: none;
+  cursor: default;
+}
+
+/* Sem Mica nem Acrylic (Windows antigo, ou nível de efeitos "off"): fundo sólido do tema, com as
+   auroras por cima para não ficar chapado. O app continua inteiro. */
+:root[data-backdrop="none"] body,
+:root[data-fx="off"] body {
+  background: var(--app-bg);
+}
+
+/* Manchas de luz. Ficam num pseudo-elemento fixo, atrás de tudo: custo zero de layout, e não
+   entram no cálculo de nenhum `backdrop-filter` de item rolável. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 88% -8%, var(--aurora-1), transparent 62%),
+    radial-gradient(760px 460px at -8% 108%, var(--aurora-2), transparent 62%),
+    radial-gradient(620px 380px at 30% 0%, var(--aurora-3), transparent 60%);
+  transition: opacity var(--d-slow) var(--ease-std);
+}
+
+:root[data-fx="off"] body::before {
+  display: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  user-select: text;
+}
+
+button {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: var(--lh-tight);
+  font-weight: var(--fw-semibold);
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: var(--acc-soft);
+}
+
+/* Foco sempre desenhado, e sempre pelo teclado (`:focus-visible`, não `:focus`): o anel não
+   aparece ao clicar com o mouse, mas aparece ao navegar com Tab. */
+:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
+/* Barra de rolagem fina, translúcida, sem fundo (o vidro aparece atrás). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-1) 20%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-1) 18%, transparent);
+  border: 3px solid transparent;
+  border-radius: var(--r-pill);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-1) 30%, transparent);
+  background-clip: padding-box;
+}
+
+/* =============================================================================================
+   6. CLASSES UTILITÁRIAS — É ESTE O CONTRATO
+   ---------------------------------------------------------------------------------------------
+   Um componente novo que respeite tema, acento de conta e nível de efeitos não precisa de mais
+   nada do que está aqui + as utilidades do Tailwind geradas no `@theme`.
+   ============================================================================================= */
+
+/* ---- vidro ------------------------------------------------------------------------------- */
+/* `.glass-1` a `.glass-4`: fundo, desfoque, borda, brilho interno e sombra do nível.
+   Use em CONTÊINER. Dentro, as linhas usam `bg-row-hover` e afins. */
+.glass-1,
+.glass-2,
+.glass-3,
+.glass-4 {
+  border: 1px solid var(--line);
+  box-shadow: var(--glass-inset);
+}
+
+.glass-1 {
+  background: var(--glass-1);
+  backdrop-filter: var(--glass-filter-1);
+  -webkit-backdrop-filter: var(--glass-filter-1);
+}
+
+.glass-2 {
+  background: var(--glass-2);
+  backdrop-filter: var(--glass-filter-2);
+  -webkit-backdrop-filter: var(--glass-filter-2);
+  box-shadow: var(--glass-inset), var(--e-2);
+}
+
+.glass-3 {
+  background: var(--glass-3);
+  backdrop-filter: var(--glass-filter-3);
+  -webkit-backdrop-filter: var(--glass-filter-3);
+  box-shadow: var(--glass-inset), var(--e-3);
+}
+
+.glass-4 {
+  background: var(--glass-4);
+  backdrop-filter: var(--glass-filter-4);
+  -webkit-backdrop-filter: var(--glass-filter-4);
+  border-color: var(--line-strong);
+  box-shadow: var(--glass-inset-strong), var(--e-4);
+}
+
+/* Casca: vidro nível 1 sem borda nem raio, para encostar nas bordas da janela. */
+.glass-chrome {
+  background: var(--glass-1);
+  backdrop-filter: var(--glass-filter-1);
+  -webkit-backdrop-filter: var(--glass-filter-1);
+}
+
+/* Véu: camada semi-opaca ATRÁS DO TEXTO. Use SEMPRE que um texto ficar direto sobre o Mica —
+   o Mica é o papel de parede desfocado do usuário, e num papel de parede claro o texto some.
+   A medição confirma: `--text-1` sobre o Mica puro dá 1,1:1 no pior caso; com o véu dá 8:1.
+   Os 86% são o mínimo que mantém o terciário acima de 4.5:1 sobre branco puro.
+   Não tem `backdrop-filter` de propósito — é só cor, para poder aparecer em muitos lugares. */
+.veil {
+  background: color-mix(in srgb, var(--glass-tint) 86%, transparent);
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-lg);
+}
+
+/* ---- reflexo especular que segue o cursor ------------------------------------------------ */
+/* Ponha `lustre` num cartão ou botão. O ouvinte global (um só, no documento) escreve `--mx`/
+   `--my` no elemento sob o mouse. O brilho é um pseudo-elemento, então não mexe no layout, e
+   só `opacity` é animado. Em `data-fx="off"` o alfa é 0 e o pseudo-elemento nem aparece. */
+.lustre {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.lustre::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  width: var(--lustre-size);
+  height: var(--lustre-size);
+  left: var(--mx);
+  top: var(--my);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--text-1) calc(var(--lustre-alpha) * 100%), transparent),
+    transparent
+  );
+  opacity: 0;
+  transition: opacity var(--d-med) var(--ease-std);
+}
+
+.lustre:hover::after {
+  opacity: 1;
+}
+
+:root[data-fx="off"] .lustre::after {
+  display: none;
+}
+
+/* O conteúdo precisa ficar acima do brilho. */
+.lustre > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- borda com gradiente animado --------------------------------------------------------- */
+/* `@property` é o que permite animar um ângulo: sem ele o `conic-gradient` salta. */
+@property --ang {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.gborder {
+  position: relative;
+}
+
+.gborder::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--ang),
+    var(--accent-text),
+    var(--accent-2-text),
+    var(--accent-3-text),
+    var(--accent-text)
+  );
+  /* Máscara "xor": pinta só a moldura de 1px, não o meio. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease-std);
+  pointer-events: none;
+}
+
+.gborder:focus-within::before,
+.gborder[data-active="true"]::before {
+  opacity: 1;
+  animation: ang-spin 3.6s linear infinite;
+}
+
+/* Com a borda animada ligada, o anel de foco padrão fica redundante. */
+.gborder:focus-within {
+  outline: none;
+}
+
+@keyframes ang-spin {
+  to {
+    --ang: 360deg;
+  }
+}
+
+:root[data-fx="off"] .gborder::before {
+  display: none;
+}
+
+/* ---- pressionar e levantar --------------------------------------------------------------- */
+/* Em React prefira `whileTap={{ scale: .97 }}` do Framer (tem mola e interrompe bem). Estas
+   classes são para elemento que não é `motion.*` — e para o CSS continuar certo com JS lento. */
+.press {
+  transition: transform var(--d-fast) var(--ease-out);
+}
+
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.rise {
+  transition:
+    transform var(--d-med) var(--ease-out),
+    border-color var(--d-med) var(--ease-std);
+}
+
+.rise:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+}
+
+/* ---- texto -------------------------------------------------------------------------------- */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Realce do termo buscado. Usa o acento da conta, com véu para o texto não sumir. */
+mark,
+.hl {
+  background: var(--acc-soft);
+  color: var(--text-1);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+/* ---- esqueleto com brilho ---------------------------------------------------------------- */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--text-1) 7%, transparent) 0%,
+    color-mix(in srgb, var(--text-1) 14%, transparent) 50%,
+    color-mix(in srgb, var(--text-1) 7%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: var(--r-sm);
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+:root[data-fx="off"] .skeleton,
+:root[data-motion="reduced"] .skeleton {
+  animation: none;
+  background: var(--surface-3);
+}
+
+/* ---- pulso de "gerando" ------------------------------------------------------------------ */
+/* Bolinha que respira, usada na aba enquanto o Claude responde. Só `transform` e `opacity`. */
+.pulse-dot {
+  animation: pulse-dot 1.5s var(--ease-std) infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.72);
+  }
+}
+
+/* Anel que respira em volta de algo em andamento. */
+.breathe {
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+.spin-slow {
+  animation: spin-slow 2.4s linear infinite;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- alças de redimensionar -------------------------------------------------------------- */
+/* A janela não tem moldura, então as 8 alças são nossas. Ficam fora do fluxo, acima de tudo,
+   e só mudam o cursor: quem redimensiona é o `startResizeDragging` do Tauri. */
+.resize-handle {
+  position: fixed;
+  z-index: 100;
+}
+
+/* Quando maximizada não há o que redimensionar, e a janela não tem canto arredondado. */
+:root[data-maximized="true"] {
+  --r-window: 0px;
+}
+
+:root[data-maximized="true"] .resize-handle {
+  display: none;
+}
+
+/* =============================================================================================
+   7. ALIASES DA INTERFACE ANTIGA (Leptos)
+   ---------------------------------------------------------------------------------------------
+   O `ui-leptos/styles/app.css` definia estes nomes, e o chat e o painel vão ser portados por
+   outros agentes. Enquanto isso, qualquer CSS copiado de lá que use os nomes antigos continua
+   lendo a cor certa do tema novo. NÃO use estes nomes em código novo.
+   ============================================================================================= */
+
+:root {
+  --bg: var(--app-bg);
+  --bg-elev: var(--surface-1);
+  --bg-sunk: var(--surface-0);
+  --bg-hover: var(--row-hover);
+  --bg-active: var(--row-active);
+  --fg: var(--text-1);
+  --fg-soft: var(--text-2);
+  --muted: var(--text-3);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --code-bg: color-mix(in srgb, var(--glass-tint) 70%, transparent);
+  --primary: var(--accent);
+  --primary-fg: var(--accent-fg);
+  --shadow: var(--e-2);
+  --radius: var(--r-lg);
+  --radius-sm: var(--r-md);
+  --sidebar-w: var(--w-sidebar);
+  --font: var(--font-sans);
+  --mono: var(--font-mono);
+  /* `--danger`, `--warn` e `--ok` já existem com o mesmo nome no sistema novo. */
+}

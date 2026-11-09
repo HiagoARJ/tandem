@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="aurora" data-mode="dark" data-fx="full" data-motion="full" data-backdrop="mica">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Relay</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      // Pinta o PRIMEIRO QUADRO com o tema certo, antes de o React (e o IPC) carregarem.
+      // Sem isto o app abre em "aurora" e salta para o tema do usuário, o que pisca feio numa
+      // janela de vidro. A fonte da verdade é o `config.toml` (lido pelo Rust); o localStorage
+      // aqui é só um cache, e `src/stores/theme.ts` corrige a tela se divergir.
+      (function () {
+        var r = document.documentElement;
+        try {
+          var p = JSON.parse(localStorage.getItem("relay.ui") || "{}");
+          var themes = ["aurora", "tahoe", "sunset", "ocean", "forest", "mono"];
+          var t = themes.indexOf(p.theme) >= 0 ? p.theme : "aurora";
+          var fx = ["full", "subtle", "off"].indexOf(p.effects) >= 0 ? p.effects : "full";
+          // Só o tema `tahoe` acompanha o claro/escuro do Windows; os outros cinco são escuros.
+          var claro = t === "tahoe" && matchMedia("(prefers-color-scheme: light)").matches;
+          r.setAttribute("data-theme", t);
+          r.setAttribute("data-mode", claro ? "light" : "dark");
+          r.setAttribute("data-fx", fx);
+          if (fx === "off") r.setAttribute("data-backdrop", "none");
+        } catch (e) {
+          /* localStorage bloqueado: fica no padrão dos atributos do <html>. */
+        }
+        try {
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) r.setAttribute("data-motion", "reduced");
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

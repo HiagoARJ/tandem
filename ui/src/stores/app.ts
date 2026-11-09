@@ -1,0 +1,177 @@
+/**
+ * Estado global do app — porte de `AppCtx` em `ui-leptos/src/app.rs`.
+ *
+ * Contas, configuração, árvore da barra lateral, abas e quais abas estão "gerando". Fora disso,
+ * cada tela guarda o próprio estado local.
+ *
+ * Avisos (toast) são do `sonner`: `toast.success(...)` / `toast.error(...)` direto no componente.
+ * Para erro vindo de comando, use [`fail`], que já normaliza a mensagem.
+ */
+
+import { create } from "zustand";
+import { toast } from "sonner";
+import { api, errMsg } from "../lib/tauri";
+import { sameTab, type AccountTree, type AccountView, type ConfigView, type Tab, type TabKind } from "../lib/types";
+
+/** Mostra um erro de comando com um prefixo de contexto. */
+export function fail(contexto: string, e: unknown): void {
+  toast.error(contexto, { description: errMsg(e) });
+}
+
+interface AppState {
+  accounts: AccountView[];
+  config: ConfigView | null;
+  /** Árvore da barra lateral (todas as contas). */
+  tree: AccountTree[];
+  treeLoading: boolean;
+  /** Já terminou a primeira carga? (Antes disso a barra lateral mostra esqueleto, não "vazio".) */
+  treeLoaded: boolean;
+
+  tabs: Tab[];
+  active: number | null;
+  /**
+   * Abas que estão gerando resposta. A barra de título mostra o pulso na aba.
+   *
+   * **Contrato para o agente do chat:** chame `setBusy(tab, true)` ao enviar a mensagem e
+   * `setBusy(tab, false)` quando o `result` chegar (ou der erro). O id da aba é a prop `tab`
+   * que a visão de chat recebe.
+   */
+  busy: Set<number>;
+
+  reloadAccounts: () => Promise<void>;
+  reloadTree: () => Promise<void>;
+  /** Abre (ou foca, se já aberta) uma aba. Devolve o id. */
+  open: (kind: TabKind) => number;
+  close: (id: number) => void;
+  setActive: (id: number) => void;
+  /** Troca o conteúdo de uma aba (ex.: o chat ganhou `session` depois da 1ª mensagem). */
+  retitle: (id: number, kind: TabKind) => void;
+  setBusy: (id: number, v: boolean) => void;
+
+  // ---- derivados ----
+  account: (id: string) => AccountView | undefined;
+  /** Cor da conta (cinza se não achar). Vai para `--acc`. */
+  colorOf: (id: string) => string;
+  /** Conta da aba ativa (para a barra de status). */
+  activeAccount: () => string | null;
+}
+
+let nextId = 1;
+
+export const useApp = create<AppState>((set, get) => ({
+  accounts: [],
+  config: null,
+  tree: [],
+  treeLoading: false,
+  treeLoaded: false,
+  tabs: [],
+  active: null,
+  busy: new Set(),
+
+  reloadAccounts: async () => {
+    try {
+      set({ accounts: await api.listAccounts() });
+    } catch (e) {
+      fail("Contas", e);
+    }
+    try {
+      set({ config: await api.getConfig() });
+    } catch {
+      /* `get_config` falhando não impede usar o app; a faixa de primeira execução cobre isso. */
+    }
+  },
+
+  reloadTree: async () => {
+    if (get().treeLoading) return;
+    set({ treeLoading: true });
+    try {
+      set({ tree: await api.listProjects(), treeLoaded: true });
+    } catch (e) {
+      fail("Conversas", e);
+      set({ treeLoaded: true });
+    } finally {
+      set({ treeLoading: false });
+    }
+  },
+
+  open: (kind) => {
+    const existente = get().tabs.find((t) => sameTab(t.kind, kind));
+    if (existente) {
+      get().retitle(existente.id, kind);
+      set({ active: existente.id });
+      return existente.id;
+    }
+    const id = nextId++;
+    set((s) => ({ tabs: [...s.tabs, { id, kind }], active: id }));
+    return id;
+  },
+
+  close: (id) => {
+    const { tabs, active, busy } = get();
+    const i = tabs.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    const restantes = tabs.filter((t) => t.id !== id);
+    const proximo = restantes[i] ?? restantes[restantes.length - 1] ?? null;
+    const b = new Set(busy);
+    b.delete(id);
+    set({ tabs: restantes, busy: b, active: active === id ? (proximo ? proximo.id : null) : active });
+  },
+
+  setActive: (id) => set({ active: id }),
+
+  /**
+   * Atualiza o título de uma aba de chat, se mudou.
+   *
+   * O CLI gera o título depois da primeira resposta, então uma aba aberta como "Nova conversa"
+   * precisa mudar de nome. Só mexemos quando o texto é diferente, para não re-renderizar à toa.
+   */
+  retitle: (id, kind) => {
+    if (kind.kind !== "chat" || !kind.target.session) return;
+    const titulo = kind.target.session.title;
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== id || t.kind.kind !== "chat" || !t.kind.target.session) return t;
+        if (t.kind.target.session.title === titulo) return t;
+        return { ...t, kind: { kind: "chat", target: { ...t.kind.target, session: { ...t.kind.target.session, title: titulo } } } };
+      }),
+    }));
+  },
+
+  setBusy: (id, v) =>
+    set((s) => {
+      if (s.busy.has(id) === v) return s;
+      const b = new Set(s.busy);
+      if (v) b.add(id);
+      else b.delete(id);
+      return { busy: b };
+    }),
+
+  account: (id) => get().accounts.find((a) => a.id === id),
+  colorOf: (id) => get().accounts.find((a) => a.id === id)?.color ?? "#94a3b8",
+
+  activeAccount: () => {
+    const { active, tabs } = get();
+    if (active == null) return null;
+    const t = tabs.find((x) => x.id === active);
+    return t?.kind.kind === "chat" ? t.kind.target.account : null;
+  },
+}));
+
+/** Título e cor de uma aba. Cor `null` = aba que não é de conversa. */
+export function tabLabel(kind: TabKind, colorOf: (id: string) => string): { title: string; color: string | null } {
+  switch (kind.kind) {
+    case "chat": {
+      const projeto = kind.target.project.split(/[\\/]/).filter(Boolean).pop() ?? kind.target.project;
+      return {
+        title: kind.target.session ? kind.target.session.title : `Nova conversa · ${projeto}`,
+        color: colorOf(kind.target.account),
+      };
+    }
+    case "usage":
+      return { title: "Consumo", color: null };
+    case "accounts":
+      return { title: "Contas", color: null };
+    case "subagent":
+      return { title: kind.ref.label, color: null };
+  }
+}
