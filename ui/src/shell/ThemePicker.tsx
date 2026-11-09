@@ -48,26 +48,33 @@ export function ThemePicker() {
   const setFx = useTheme((s) => s.setFx);
   const previewTheme = useTheme((s) => s.previewTheme);
 
-  // Fecha no Escape e no clique fora. Sair do menu sem escolher cancela a prévia.
+  /**
+   * Fecha no Escape e no clique fora.
+   *
+   * A prévia é cancelada na LIMPEZA do efeito, não em cada caminho de fechamento. Assim ela
+   * morre feche como feche: Escape, clique fora, clique de novo no botão da paleta (que o
+   * `onDown` ignora de propósito, senão o menu reabriria) ou desmontagem. Cancelar só nos dois
+   * primeiros deixava um buraco real: abrir o menu, passar o mouse por um tema e fechar pelo
+   * botão deixava o app no tema que estava só sob o cursor, enquanto o marcado continuava sendo
+   * o escolhido — e a única saída era escolher um tema de novo.
+   *
+   * Quando o fechamento vem de escolher um item, `setTheme` já rodou e `chosen` é o tema novo,
+   * então o cancelamento aqui volta para ele: não desfaz a escolha.
+   */
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        previewTheme(null);
-      }
+      if (e.key === "Escape") setOpen(false);
     };
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.("[data-theme-menu], [data-theme-button]")) {
-        setOpen(false);
-        previewTheme(null);
-      }
+      if (!(e.target as Element | null)?.closest?.("[data-theme-menu], [data-theme-button]")) setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown);
+      previewTheme(null);
     };
   }, [open, previewTheme]);
 
