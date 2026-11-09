@@ -1,0 +1,534 @@
+/**
+ * Chat ao vivo de uma aba. Porte de `ChatView` em `ui-leptos/src/chat/mod.rs`.
+ *
+ * - um processo `claude.exe` por aba (no backend, `commands/chat.rs`);
+ * - a aba fica MONTADA quando inativa (o `App` só a esconde), então o processo, o streaming e a
+ *   posição da rolagem continuam vivos em segundo plano. Fechar a aba encerra o processo;
+ * - conversa existente: o histórico vem de `chat_history` (com os diffs) e o processo só sobe no
+ *   primeiro envio, com `--resume <id>`. Conversa nova: quando ganha id e `.jsonl`, a aba passa
+ *   a apontar para ela (`retitle`) e o título muda.
+ *
+ * ===== ROLAGEM (o bug que o usuário acabou de reportar na tela de Contas) =====
+ * Esta visão NÃO usa `<Page>`: ela tem três faixas (cabeçalho fixo, miolo que rola, composer
+ * fixo), e o `<Page>` é uma coluna única rolável. Então o contrato dele é cumprido à mão:
+ * `layer` (a camada de contraste sobre o Mica) + `min-h-0` em **todo** flex do caminho
+ * (raiz → miolo). Sem o `min-h-0`, `min-height` de um filho de flex vale `auto`, o miolo cresce
+ * além da janela e o `overflow-y-auto` nunca rola — é exatamente o bug de Contas.
+ *
+ * ===== RE-RENDER DURANTE O STREAMING =====
+ * O `ChatView` assina só o que muda devagar (título, modo, estado do processo). Tudo que muda a
+ * cada token vive em componente próprio e minúsculo — [`Lista`], [`BlocoAoVivo`],
+ * [`AutoScroll`] — cada um assinando uma fatia da loja. Assim um `text_delta` não re-cria os
+ * 200 elementos da transcrição 60 vezes por segundo.
+ */
+
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowDown, Bot, Folder, Hash, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { cn } from "../lib/cn";
+import { listen, events } from "../lib/tauri";
+import { touches, type SessionRef, type SessionsChanged } from "../lib/types";
+import { pop, viewVariants } from "../lib/motion";
+import { useApp } from "../stores/app";
+import { Badge, Dot } from "../components/Badge";
+import { Button, IconButton } from "../components/Button";
+import { EmptyState } from "../components/Glass";
+import { Tooltip } from "../components/Tooltip";
+import { Composer, focusComposer } from "./Composer";
+import { ChatCtx, useChat, useChatStore } from "./context";
+import { thinkingIcon } from "./icons";
+import { ImageViewerProvider } from "./ImageViewer";
+import { PermissionPanel } from "./Permission";
+import { createChat, type ChatStore } from "./store";
+import { TranscriptList } from "./Transcript";
+import { esc, fmtTokens, modeLabel, type LiveBlock } from "./types";
+import "./chat.css";
+
+/** Distância do fim (px) em que ainda consideramos que o usuário está "colado" embaixo. */
+const PERTO_DO_FIM = 60;
+
+/* =============================================================================================
+   Raiz
+   ============================================================================================= */
+
+export interface ChatViewProps {
+  tab: number;
+  account: string;
+  project: string;
+  session: SessionRef | null;
+}
+
+export function ChatView({ tab, account, project, session }: ChatViewProps) {
+  // Uma loja por montagem da aba. `useState` com inicializador: criar na renderização direto
+  // geraria uma loja nova (e um `tab_id` novo no backend) a cada render.
+  const [store] = useState<ChatStore>(() => createChat({ tab, account, project, session }));
+  return (
+    <ChatCtx.Provider value={store}>
+      {/* O visualizador de imagem é por ABA: o `layoutId` da miniatura precisa do mesmo
+          `LayoutGroup`, e duas abas nunca mostram a mesma imagem ao mesmo tempo. */}
+      <ImageViewerProvider>
+        <Corpo tab={tab} account={account} project={project} />
+      </ImageViewerProvider>
+    </ChatCtx.Provider>
+  );
+}
+
+/* =============================================================================================
+   Corpo
+   ============================================================================================= */
+
+function Corpo({ tab, account, project }: { tab: number; account: string; project: string }) {
+  // `useChatStore` NÃO assina nada: dá a loja, e as ações/valores saem de `getState()` na hora
+  // de usar. Assinar o estado inteiro aqui re-renderizaria a visão a cada token do streaming,
+  // que é exatamente o que os componentes pequenos abaixo existem para evitar.
+  const store = useChatStore();
+
+  const raiz = useRef<HTMLDivElement>(null);
+  const miolo = useRef<HTMLDivElement>(null);
+  /** Em ref, e não em estado: muda a cada evento de rolagem e não deve re-renderizar nada. */
+  const colado = useRef(true);
+  const [mostrarIrAoFim, setMostrarIrAoFim] = useState(false);
+
+  const ativa = useApp((s) => s.active === tab);
+  const cor = useApp((s) => s.colorOf(account));
+  const nomeConta = useApp((s) => s.account(account)?.name ?? account);
+  const nomeProjeto = useMemo(() => project.split(/[\\/]/).filter(Boolean).pop() ?? project, [project]);
+
+  const rolarAoFim = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = miolo.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }, []);
+
+  const aoRolar = useCallback(() => {
+    const el = miolo.current;
+    if (!el) return;
+    const perto = el.scrollHeight - el.scrollTop - el.clientHeight < PERTO_DO_FIM;
+    if (perto !== colado.current) {
+      colado.current = perto;
+      setMostrarIrAoFim(!perto);
+    }
+  }, []);
+
+  /** Chamado pelo [`AutoScroll`] a cada mudança que pode ter crescido a lista. */
+  const seguirFim = useCallback(() => {
+    if (colado.current) rolarAoFim();
+  }, [rolarAoFim]);
+
+  // Liga os eventos do backend e, na saída, fecha o processo da aba.
+  useEffect(() => store.getState().attach(), [store]);
+
+  // Primeira carga do histórico (depois disto, os itens chegam ao vivo).
+  useEffect(() => {
+    store.getState().loadHistory();
+  }, [store]);
+
+  /**
+   * A conversa mudou no disco (ex.: o usuário continuou no terminal) e esta aba não tem
+   * processo: recarrega. `loadHistory` já desiste sozinho se houver processo ou turno em curso.
+   * O caminho sai de `getState()` DENTRO do callback: o ouvinte vive mais que este render, e uma
+   * conversa nova só ganha `.jsonl` depois da primeira resposta.
+   */
+  useEffect(() => {
+    const p = listen<SessionsChanged>(events.SESSIONS_CHANGED, (e) => {
+      const st = store.getState();
+      if (st.sessionPath && touches(e, account, st.sessionPath)) st.loadHistory();
+    });
+    return () => void p.then((un) => un()).catch(() => undefined);
+  }, [store, account]);
+
+  // Ao voltar para a aba: rola para o fim (se estava lá) e foca o composer.
+  useEffect(() => {
+    if (!ativa) return;
+    if (colado.current) rolarAoFim();
+    const id = requestAnimationFrame(() => focusComposer(raiz.current));
+    return () => cancelAnimationFrame(id);
+  }, [ativa, rolarAoFim]);
+
+  return (
+    <div
+      ref={raiz}
+      // `--acc` = cor da conta. Tudo abaixo herda (bolha, bordas, brilhos, cursor do streaming).
+      style={{ "--acc": cor } as CSSProperties}
+      className="layer flex h-full min-h-0 flex-col"
+    >
+      <Cabecalho nomeConta={nomeConta} cor={cor} project={project} nomeProjeto={nomeProjeto} />
+      <Avisos />
+
+      {/* `relative` para o botão "ir para o fim" flutuar sobre o miolo. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={miolo} onScroll={aoRolar} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pb-8">
+          <ErroDeCarga />
+          <Vazio project={project} />
+          <Lista />
+          {/* Cauda: o que está acontecendo AGORA (bloco em streaming e decisões pendentes). */}
+          <div className="mx-auto flex w-full max-w-[880px] flex-col gap-2.5 px-6 pt-2.5">
+            <BlocoAoVivo />
+            <PermissionPanel />
+          </div>
+        </div>
+
+        <AnimatePresence>
+          {mostrarIrAoFim && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={pop}
+              className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={ArrowDown}
+                className="pointer-events-auto rounded-full"
+                onClick={() => {
+                  colado.current = true;
+                  setMostrarIrAoFim(false);
+                  rolarAoFim();
+                }}
+              >
+                Ir para o fim
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <AutoScroll onTick={seguirFim} />
+      <Composer />
+    </div>
+  );
+}
+
+/* =============================================================================================
+   Cabeçalho
+   ============================================================================================= */
+
+function Cabecalho({
+  nomeConta,
+  cor,
+  project,
+  nomeProjeto,
+}: {
+  nomeConta: string;
+  cor: string;
+  project: string;
+  nomeProjeto: string;
+}) {
+  const title = useChat((s) => s.title);
+  const sessionId = useChat((s) => s.sessionId);
+  const sessionPath = useChat((s) => s.sessionPath);
+  const mode = useChat((s) => s.mode);
+  const actualModel = useChat((s) => s.actualModel);
+  const started = useChat((s) => s.started);
+  const starting = useChat((s) => s.starting);
+  const version = useChat((s) => s.version);
+  const lastResult = useChat((s) => s.lastResult);
+  const historyLoading = useChat((s) => s.historyLoading);
+  const loadHistory = useChat((s) => s.loadHistory);
+
+  // Modo com cor: aceitar edições é "ok", plan é informativo, bypass é perigo.
+  const tomDoModo = mode === "acceptEdits" ? "ok" : mode === "plan" ? "info" : mode === "bypassPermissions" ? "danger" : "neutral";
+
+  const estatisticas = lastResult && (
+    <Tooltip
+      content={
+        `Último turno: ${(lastResult.duration_ms / 1000).toFixed(1).replace(".", ",")}s, ${lastResult.num_turns} turno(s)\n` +
+        `Entrada ${lastResult.input_tokens} · saída ${lastResult.output_tokens} · cache lido ${lastResult.cache_read_tokens} · cache gravado ${lastResult.cache_write_tokens}\n` +
+        `Custo equivalente na API: US$ ${lastResult.cost_usd.toFixed(4)}`
+      }
+    >
+      <span className="tabular text-xs text-muted">
+        {fmtTokens(lastResult.input_tokens + lastResult.output_tokens + lastResult.cache_read_tokens + lastResult.cache_write_tokens)} tokens ·{" "}
+        {(lastResult.duration_ms / 1000).toFixed(1).replace(".", ",")}s
+      </span>
+    </Tooltip>
+  );
+
+  return (
+    <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3">
+      <div className="min-w-0 flex-1">
+        <h2 className="ellipsis text-lg font-semibold text-fg" title={title}>
+          {title}
+        </h2>
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+          <Dot color={cor} />
+          <span className="shrink-0 font-semibold text-fg-2">{nomeConta}</span>
+          <span aria-hidden>·</span>
+          <Tooltip content={project}>
+            <span className="ellipsis flex min-w-0 items-center gap-1">
+              <Folder size={11} />
+              {nomeProjeto}
+            </span>
+          </Tooltip>
+          {sessionId && (
+            <>
+              <span aria-hidden>·</span>
+              <Tooltip content={`Sessão ${sessionId}`}>
+                <code className="flex shrink-0 items-center gap-0.5 rounded-xs bg-surface-3 px-1.5 text-2xs">
+                  <Hash size={9} />
+                  {sessionId.slice(0, 8)}
+                </code>
+              </Tooltip>
+            </>
+          )}
+          <span aria-hidden>·</span>
+          <Badge tone={tomDoModo}>{modeLabel(mode)}</Badge>
+          {actualModel && <Badge tone="neutral">{actualModel}</Badge>}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {estatisticas}
+        <Tooltip
+          content={
+            started
+              ? `Processo do Claude ativo nesta aba${version ? ` (Claude Code ${version})` : ""}`
+              : "Sem processo nesta aba (sobe no próximo envio)"
+          }
+        >
+          <Badge tone={started ? "ok" : "neutral"}>
+            <span className={cn("inline-block h-1.5 w-1.5 rounded-full", started ? "bg-ok-text pulse-dot" : "bg-muted")} />
+            {starting ? "iniciando…" : started ? "ativo" : "parado"}
+          </Badge>
+        </Tooltip>
+        {!started && sessionPath && (
+          <Tooltip content="Recarregar a transcrição do disco">
+            <IconButton icon={RefreshCw} label="Recarregar" tone="outline" size={28} disabled={historyLoading} onClick={loadHistory} className={cn(historyLoading && "spin-slow")} />
+          </Tooltip>
+        )}
+      </div>
+    </header>
+  );
+}
+
+/* =============================================================================================
+   Faixas de aviso (processo encerrado, limite do plano)
+   ============================================================================================= */
+
+function Avisos() {
+  const exited = useChat((s) => s.exited);
+  const rate = useChat((s) => s.rate);
+  const restart = useChat((s) => s.restart);
+  const dismissExit = useChat((s) => s.dismissExit);
+  const dismissRate = useChat((s) => s.dismissRate);
+  const [verStderr, setVerStderr] = useState(false);
+
+  const tipoDoLimite =
+    rate?.limit_type === "five_hour"
+      ? "da janela de 5h"
+      : rate?.limit_type === "seven_day"
+        ? "semanal"
+        : rate?.limit_type === "seven_day_opus"
+          ? "semanal (Opus)"
+          : rate?.limit_type === "seven_day_sonnet"
+            ? "semanal (Sonnet)"
+            : "do plano";
+  const bloqueado = rate?.status === "rejected";
+  const porcento = rate?.utilization != null ? ` ${Math.round(rate.utilization * 100)}%` : "";
+  const reinicia =
+    rate?.resets_at != null
+      ? ` · reinicia ${new Date(rate.resets_at * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+      : "";
+
+  return (
+    <AnimatePresence initial={false}>
+      {exited && (
+        <motion.div
+          key="saiu"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={pop}
+          className="shrink-0 overflow-hidden"
+        >
+          <div className="mx-5 mt-2 flex flex-col gap-1.5 rounded-md border border-warn-text/45 bg-warn-soft px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <TriangleAlert size={14} className="shrink-0 text-warn-text" />
+              <strong className="text-warn-text">O processo do Claude terminou{exited.code != null ? ` (código ${exited.code})` : ""}.</strong>
+              <span className="text-xs text-muted">A conversa continua salva; reinicie para seguir.</span>
+              <span className="flex-1" />
+              <Button variant="secondary" size="xs" icon={RotateCcw} onClick={restart}>
+                Reiniciar
+              </Button>
+              <Button variant="ghost" size="xs" onClick={dismissExit}>
+                Dispensar
+              </Button>
+            </div>
+            {exited.stderr.length > 0 && (
+              <>
+                <button type="button" onClick={() => setVerStderr((v) => !v)} className="press self-start text-xs text-accent-text hover:underline">
+                  {verStderr ? "esconder a saída de erro" : "ver a saída de erro (stderr)"}
+                </button>
+                <AnimatePresence initial={false}>
+                  {verStderr && (
+                    <motion.pre
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={pop}
+                      className="m-0 max-h-[220px] overflow-auto rounded-md border border-line bg-surface-2 px-2.5 py-2 font-mono text-xs whitespace-pre-wrap text-fg-2"
+                    >
+                      {exited.stderr.join("\n")}
+                    </motion.pre>
+                  )}
+                </AnimatePresence>
+              </>
+            )}
+          </div>
+        </motion.div>
+      )}
+
+      {rate && (
+        <motion.div
+          key="limite"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={pop}
+          className="shrink-0 overflow-hidden"
+        >
+          <div
+            className={cn(
+              "mx-5 mt-2 flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
+              bloqueado ? "border-danger-text/45 bg-danger-soft text-danger-text" : "border-warn-text/45 bg-warn-soft text-warn-text",
+            )}
+          >
+            <TriangleAlert size={14} className="shrink-0" />
+            <span className="min-w-0 flex-1">
+              {bloqueado ? `Limite ${tipoDoLimite} atingido${porcento}${reinicia}` : `Limite ${tipoDoLimite} perto do fim:${porcento} usado${reinicia}`}
+            </span>
+            <IconButton icon={X} label="Dispensar o aviso de limite" size={22} onClick={dismissRate} />
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/* =============================================================================================
+   Miolo: erro, vazio, lista, bloco ao vivo, auto-scroll
+   ============================================================================================= */
+
+function ErroDeCarga() {
+  const loadError = useChat((s) => s.loadError);
+  if (!loadError) return null;
+  return (
+    <div className="mx-auto mb-3 w-full max-w-[880px] px-6">
+      <div role="alert" className="flex items-start gap-2 rounded-md border border-danger-text/35 bg-danger-soft px-3 py-2 text-sm text-danger-text">
+        <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+        <span className="min-w-0">Não deu para ler a transcrição: {loadError}</span>
+      </div>
+    </div>
+  );
+}
+
+function Vazio({ project }: { project: string }) {
+  const nenhum = useChat((s) => s.entries.length === 0);
+  const busy = useChat((s) => s.busy);
+  const semSessao = useChat((s) => s.sessionPath == null);
+  if (!nenhum || busy || !semSessao) return null;
+  return (
+    <EmptyState
+      icon={Bot}
+      plain
+      className="mt-[12vh]"
+      title="Nova conversa"
+      description={
+        <>
+          Em <code className="rounded-xs bg-surface-3 px-1">{project}</code>
+          <br />
+          Digite <kbd className="rounded-xs bg-surface-3 px-1 font-mono">/</kbd> para comandos e skills,{" "}
+          <kbd className="rounded-xs bg-surface-3 px-1 font-mono">@</kbd> para mencionar arquivos, cole ou arraste imagens.{" "}
+          <kbd className="rounded-xs bg-surface-3 px-1 font-mono">Shift+Tab</kbd> troca o modo de permissão.
+        </>
+      }
+    />
+  );
+}
+
+/** Assina só `entries`: um `text_delta` não passa por aqui. */
+function Lista() {
+  const entries = useChat((s) => s.entries);
+  return <TranscriptList entries={entries} />;
+}
+
+/**
+ * Converte um tamanho em BYTES de UTF-8 no índice correspondente da string JS (UTF-16).
+ *
+ * O `len` do `stream_html` é contado pelo Rust, em bytes. A string aqui é UTF-16. Fatiar por
+ * `len` direto cortaria a cauda no lugar errado em qualquer resposta com acento — e uma resposta
+ * em português tem acento na primeira linha.
+ */
+function indiceDeBytes(s: string, bytes: number): number {
+  let b = 0;
+  let i = 0;
+  while (i < s.length) {
+    if (b >= bytes) return i;
+    const cp = s.codePointAt(i)!;
+    b += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return s.length;
+}
+
+/** Markdown já renderizado + o resto ainda cru + cursor. */
+function htmlAoVivo(b: LiveBlock): string {
+  const { len, html } = b.html ?? { len: 0, html: "" };
+  const cauda = b.raw.slice(indiceDeBytes(b.raw, len));
+  const fim = `<span class="raw-tail">${esc(cauda)}</span><span class="chat-cursor"></span>`;
+  // O cursor fica no fim do último parágrafo, e não numa linha própria depois dele.
+  const limpo = html.trimEnd();
+  return limpo.endsWith("</p>") ? `${limpo.slice(0, -4)}${fim}</p>` : `${html}${fim}`;
+}
+
+function BlocoAoVivo() {
+  const live = useChat((s) => s.live);
+  if (!live) return null;
+  const html = htmlAoVivo(live);
+  const Icone = thinkingIcon;
+
+  if (live.thinking) {
+    return (
+      <motion.div variants={viewVariants} initial="initial" animate="animate" className="chat-thinking overflow-hidden rounded-lg border border-line bg-surface-2">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-muted italic">
+          <Icone size={13} className="breathe" />
+          Pensando…
+        </div>
+        <div className="prose px-3.5 pb-2.5 text-sm text-fg-2" dangerouslySetInnerHTML={{ __html: html }} />
+      </motion.div>
+    );
+  }
+  return (
+    <motion.div variants={viewVariants} initial="initial" animate="animate" className="flex flex-col gap-1">
+      <div className="text-xs text-muted">Claude</div>
+      <div className="prose min-w-0" dangerouslySetInnerHTML={{ __html: html }} />
+    </motion.div>
+  );
+}
+
+/**
+ * Auto-scroll: acompanha o fim da conversa enquanto o usuário não rolar para cima.
+ *
+ * Componente separado e que NÃO RENDERIZA NADA de propósito: ele re-renderiza a cada token
+ * (assina o tamanho do bloco em streaming), e isso só é barato porque a árvore dele é vazia.
+ */
+function AutoScroll({ onTick }: { onTick: () => void }) {
+  const quantos = useChat((s) => s.entries.length);
+  const ultimo = useChat((s) => {
+    const e = s.entries[s.entries.length - 1];
+    // Assinatura do último item: o card de ferramenta ganhando resultado também cresce a lista.
+    return e ? `${e.key}:${e.item.kind === "tool" ? (e.item.result?.html.length ?? -1) : 0}` : "";
+  });
+  const tamanhoAoVivo = useChat((s) => s.live?.raw.length ?? -1);
+  const pendentes = useChat((s) => s.perms.length);
+  const busy = useChat((s) => s.busy);
+
+  useEffect(() => {
+    onTick();
+  }, [quantos, ultimo, tamanhoAoVivo, pendentes, busy, onTick]);
+
+  return null;
+}

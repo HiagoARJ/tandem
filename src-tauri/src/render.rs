@@ -122,24 +122,80 @@ pub fn plain(text: &str) -> String {
     format!("<pre class=\"plain\">{}</pre>", escape(text))
 }
 
-/// CSS das classes de realce: tema claro por padrão e escuro em `prefers-color-scheme: dark`
-/// (a menos que `<html data-theme="light">`) ou quando `<html data-theme="dark">`.
+/// Nome da camada de cascata onde o CSS do `syntect` é publicado.
+///
+/// Serve para o `chat.css` da UI poder reamarrar os escopos comuns (`string`, `keyword`,
+/// `entity.name.function`…) às cores do tema **sem** disputa de especificidade: regra fora de
+/// camada ganha de regra em camada, por mais específica que a de dentro seja. A alternativa
+/// seria contar classes no seletor, e aí cada escopo novo do `syntect` (que pode ter 4 ou 5
+/// átomos) voltaria a vencer o tema e a estourar o contraste.
+pub const SYNTAX_LAYER: &str = "relay-syntax";
+
+/// Prefixa cada seletor de `css` com `scope`, sem mexer no corpo das regras, e já tira as
+/// declarações de `background-color`.
+///
+/// **Não** dá para fazer isto com `replace(".sy-", "<scope> .sy-")`. O `syntect` emite um escopo
+/// de várias palavras como UMA classe composta (`entity.name.function` sai
+/// `.sy-entity.sy-name.sy-function`), então o replace global enfia o escopo no meio dela e
+/// produz `.sy-entity:root[…] .sy-name`, que não casa com elemento nenhum — `:root` só é o
+/// `<html>`. Era o que acontecia aqui: no modo escuro valiam só os escopos de uma palavra
+/// (`comment`, `string`, `keyword`), e todos os compostos ficavam mudos.
+///
+/// A entrada é a saída do `syntect`, que é plana: comentário `/* … */` no topo e, depois, só
+/// regras `seletor[, seletor] { declarações }`. Não há `@media` nem aninhamento para tratar.
+fn scope_css(css: &str, scope: &str) -> String {
+    let mut out = String::with_capacity(css.len() + css.len() / 4);
+    let mut resto = css;
+    while let Some(fim) = resto.find('{') {
+        let (sel, apos) = (&resto[..fim], &resto[fim + 1..]);
+        let Some(fecha) = apos.find('}') else { break };
+        let (corpo, depois) = (&apos[..fecha], &apos[fecha + 1..]);
+        resto = depois;
+
+        // Tira comentário de bloco que vier antes do seletor (o cabeçalho do syntect).
+        let sel = match sel.rfind("*/") {
+            Some(i) => &sel[i + 2..],
+            None => sel,
+        };
+        // O fundo do <pre> vem dos tokens do app; do tema só aproveitamos as cores do texto.
+        //
+        // Regra que trazia `background-color` é descartada INTEIRA, cor e tudo: a cor dela foi
+        // escolhida para aquele fundo, e sem ele vira armadilha de contraste. O caso real é
+        // `invalid.illegal`, que no `base16-ocean.dark` é cinza-escuro (#2b303b) sobre vermelho;
+        // sem o vermelho some no fundo do bloco. Descartada, o trecho herda a cor do tema, que o
+        // design system já garante em 4,5:1.
+        if corpo.lines().any(|l| l.trim_start().starts_with("background-color")) {
+            continue;
+        }
+        let corpo: Vec<&str> = corpo.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        if corpo.is_empty() {
+            continue;
+        }
+        let selectores: Vec<String> = sel.split(',').map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("{scope} {s}")).collect();
+        if selectores.is_empty() {
+            continue;
+        }
+        out.push_str(&selectores.join(", "));
+        out.push_str(" { ");
+        out.push_str(&corpo.join(" "));
+        out.push_str(" }\n");
+    }
+    out
+}
+
+/// CSS das classes de realce, em duas versões: `<html data-mode="dark">` e `data-mode="light"`.
+///
+/// Quem diz claro/escuro é o `data-mode` do `<html>`, escrito pelo `index.html` já no primeiro
+/// quadro e mantido por `stores/theme.ts`. Antes isto usava `prefers-color-scheme`, e o realce
+/// seguia o modo do **Windows** em vez do tema do app: num Windows claro com um tema escuro, o
+/// código saía com as cores claras sobre fundo escuro.
 pub fn syntax_css() -> String {
     static CSS: OnceLock<String> = OnceLock::new();
     CSS.get_or_init(|| {
         let ts = ThemeSet::load_defaults();
         let light = css_for_theme_with_class_style(&ts.themes["InspiredGitHub"], CLASS_STYLE).unwrap_or_default();
         let dark = css_for_theme_with_class_style(&ts.themes["base16-ocean.dark"], CLASS_STYLE).unwrap_or_default();
-        // O fundo do <pre> vem dos tokens do app; do tema só aproveitamos as cores do texto.
-        let strip_bg = |css: &str| css.lines().filter(|l| !l.trim_start().starts_with("background-color")).collect::<Vec<_>>().join("\n");
-        let scoped = |css: &str, scope: &str| strip_bg(css).replace(".sy-", &format!("{scope} .sy-"));
-        format!(
-            "{}\n@media (prefers-color-scheme: dark) {{\n{}\n}}\n{}\n{}\n",
-            strip_bg(&light),
-            scoped(&dark, ":root:not([data-theme=\"light\"])"),
-            scoped(&dark, ":root[data-theme=\"dark\"]"),
-            scoped(&light, ":root[data-theme=\"light\"]"),
-        )
+        format!("@layer {SYNTAX_LAYER} {{\n{}{}}}\n", scope_css(&dark, ":root[data-mode=\"dark\"]"), scope_css(&light, ":root[data-mode=\"light\"]"),)
     })
     .clone()
 }
@@ -163,7 +219,48 @@ mod tests {
         assert!(h.contains("<pre class=\"code\" data-lang=\"rust\">"), "{h}");
         assert!(h.contains("sy-"), "{h}");
         assert!(h.contains("<table>"), "{h}");
-        assert!(syntax_css().contains("prefers-color-scheme"));
+    }
+
+    /// O escopo tem de ir na FRENTE do seletor inteiro, e nunca no meio de uma classe composta.
+    ///
+    /// Este é o teste que faltava: a versão anterior fazia `replace(".sy-", "<scope> .sy-")` e
+    /// quebrava todo escopo de mais de uma palavra, deixando metade da paleta muda no escuro.
+    #[test]
+    fn scope_css_prefixa_o_seletor_inteiro() {
+        let css = "/* tema */
+.sy-code {
+ color: #111;
+ background-color: #fff;
+}
+
+.sy-entity.sy-name.sy-function, .sy-support.sy-function {
+ color: #222;
+}
+";
+        let out = scope_css(css, ":root[data-mode=\"dark\"]");
+        // A regra com `background-color` sai inteira, e com ela a cor que dependia daquele fundo.
+        assert!(!out.contains("#111"), "{out}");
+        assert!(out.contains(":root[data-mode=\"dark\"] .sy-entity.sy-name.sy-function"), "{out}");
+        assert!(out.contains(":root[data-mode=\"dark\"] .sy-support.sy-function"), "{out}");
+        // Nada de escopo no meio da classe composta, e nada de comentário virando seletor.
+        assert!(!out.contains(".sy-entity:root"), "{out}");
+        assert!(!out.contains("tema"), "{out}");
+        // O fundo continua vindo dos tokens do app.
+        assert!(!out.contains("background-color"), "{out}");
+        assert!(out.contains("#222"), "{out}");
+    }
+
+    /// Claro/escuro vem do `data-mode`, e o CSS do realce fica numa camada que o tema vence.
+    #[test]
+    fn syntax_css_usa_data_mode_e_camada() {
+        let css = syntax_css();
+        assert!(css.starts_with(&format!("@layer {SYNTAX_LAYER} {{")), "{}", &css[..80]);
+        assert!(css.contains(":root[data-mode=\"dark\"] .sy-"), "falta o escuro");
+        assert!(css.contains(":root[data-mode=\"light\"] .sy-"), "falta o claro");
+        // O modo do Windows não manda no realce: quem manda é o tema do app.
+        assert!(!css.contains("prefers-color-scheme"), "voltou a seguir o Windows");
+        // Escopo composto de verdade, na paleta real (não só no teste sintético acima).
+        assert!(css.contains(":root[data-mode=\"dark\"] .sy-entity.sy-name"), "escopo composto morreu");
     }
 
     #[test]

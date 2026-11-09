@@ -1,0 +1,495 @@
+/* =============================================================================================
+   Estilo do HTML que o BACKEND manda — porte de `ui-leptos/styles/chat.css` (e da parte de
+   `.prose` do antigo `app.css`) para os tokens do design system novo.
+   =============================================================================================
+
+   POR QUE ESTE ARQUIVO EXISTE, se a regra é "nada de CSS à mão, use as utilidades":
+   `src-tauri/src/render.rs` e `commands/chat/diff.rs` produzem HTML **pronto e sanitizado** —
+   `<p>`, `<pre class="code">`, `<table class="diff">`, `<ul class="q-list">`. Esse HTML entra
+   por `dangerouslySetInnerHTML`, então não tem como receber classe do Tailwind: ele precisa que
+   as classes dele existam no CSS. Tudo que é estrutura da interface (cartão, botão, cabeçalho,
+   espaçamento) continua em Tailwind + componentes, nos `.tsx` ao lado.
+
+   REGRAS SEGUIDAS AQUI
+   - Só tokens: `--text-*`, `--surface-*`, `--line*`, `--ok-text`, `--danger-text`, `--acc`,
+     `--r-*`, `--font-mono`. Nenhum hex solto, para o tema trocar de graça.
+   - **Nenhum `backdrop-filter`.** Tudo aqui aparece DENTRO da transcrição, que rola; cada
+     elemento com `backdrop-filter` seria uma camada de composição por mensagem.
+   - Fundo de bloco de código é `--surface-2`/`--surface-3`, que são OPACOS. Um fundo
+     translúcido aqui empilharia com o vidro da camada e o papel de parede do usuário
+     apareceria atrás do código.
+   - Carregado por `import "./chat.css"` em `ui/src/chat/index.ts` (o Vite junta no bundle);
+     `src/styles.css` é compartilhado e não foi tocado.
+
+   O CSS do realce de código em si (as cores dos tokens da linguagem) **não** está aqui: vem do
+   `syntect`, pelo comando `syntax_css`, e é injetado por `ensureSyntaxCss()` em `api.ts`.
+   ============================================================================================= */
+
+/* ---------------------------------------------------------------------------------------------
+   Markdown (`.prose`) — saída de `render::markdown`
+   --------------------------------------------------------------------------------------------- */
+
+.prose {
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+}
+
+/* Sem margem sobrando nas pontas: a margem do bloco é de quem contém. */
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p {
+  margin: 0.5em 0;
+}
+
+/* `list-style` explícito: o preflight do Tailwind zera marcador, margem e recuo de `ul`/`ol`,
+   então sem isto a lista do markdown sai sem bolinha e sem número. */
+.prose ul,
+.prose ol {
+  margin: 0.4em 0;
+  padding-left: 1.4em;
+}
+
+.prose ul {
+  list-style: disc outside;
+}
+
+.prose ol {
+  list-style: decimal outside;
+}
+
+.prose ul ul {
+  list-style: circle outside;
+}
+
+.prose li::marker {
+  color: var(--text-3);
+}
+
+.prose li {
+  margin: 0.15em 0;
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4 {
+  margin: 0.9em 0 0.4em;
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
+}
+
+.prose h1 {
+  font-size: 1.3em;
+}
+
+.prose h2 {
+  font-size: 1.18em;
+}
+
+.prose h3 {
+  font-size: 1.06em;
+}
+
+.prose h4 {
+  font-size: 1em;
+}
+
+.prose strong {
+  font-weight: var(--fw-semibold);
+}
+
+.prose blockquote {
+  margin: 0.5em 0;
+  padding: 0 12px;
+  border-left: 3px solid var(--acc-line);
+  color: var(--text-2);
+}
+
+.prose table {
+  border-collapse: collapse;
+  margin: 0.6em 0;
+  font-size: var(--fs-100);
+  /* `display: block` + rolagem horizontal: tabela larga não estica a mensagem inteira. */
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.prose th,
+.prose td {
+  border: 1px solid var(--line);
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.prose th {
+  background: var(--surface-3);
+  font-weight: var(--fw-semibold);
+}
+
+/* Código em linha (não dentro de `<pre>`). */
+.prose :not(pre) > code {
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  font-size: 0.92em;
+}
+
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0.9em 0;
+}
+
+.prose a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-color: var(--acc-line);
+  text-underline-offset: 2px;
+}
+
+/* O texto da transcrição é para ler e copiar: a casca desliga `user-select`, aqui liga de novo. */
+.prose,
+.prose *,
+pre.code,
+pre.plain,
+.diff,
+.diff * {
+  user-select: text;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Blocos de código — `render::code_block` e `render::plain`
+   --------------------------------------------------------------------------------------------- */
+
+pre.code,
+pre.plain {
+  margin: 0.5em 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  overflow: auto;
+  max-height: 520px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-100);
+  line-height: var(--lh-body);
+  white-space: pre;
+  color: var(--text-1);
+}
+
+/* Saída de ferramenta: quebra linha, senão uma linha de log de 400 colunas rola para sempre. */
+pre.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Realce de código: as cores dos escopos principais vêm dos TOKENS DO TEMA
+   ---------------------------------------------------------------------------------------------
+   O `syntect` manda uma paleta pronta (`InspiredGitHub` no claro, `base16-ocean.dark` no
+   escuro), injetada em tempo de execução por `ensureSyntaxCss()`. Essas paletas foram feitas
+   para o fundo DELAS, não para o nosso `--surface-2`, e a medição de contraste reprovou:
+   `entity.name.function` deu 2,8:1 e `variable.parameter` 3,7:1 no escuro; `support.function`
+   deu 2,4:1 no claro — todos abaixo dos 4,5:1 que o design system exige para texto.
+
+   Aqui os escopos mais comuns são reamarrados aos tokens `--*-text` do tema, que o design
+   system garante em 4,5:1 no pior caso de vidro. Vantagens: passa a valer nos seis temas de uma
+   vez, acompanha a troca de tema em tempo real e cobre QUALQUER linguagem (o escopo é do
+   TextMate, não do Rust). Os escopos que não estão aqui continuam com a cor do `syntect`.
+
+   Cascata: o `syntect` publica tudo dentro da camada `@layer relay-syntax` (vem assim do
+   `render.rs`), e as regras daqui ficam FORA de camada. Regra fora de camada ganha de regra em
+   camada por mais específica que a de dentro seja, então não há conta de peso de seletor para
+   fazer — e escopo novo do `syntect`, que pode ter 4 ou 5 átomos, não volta a vencer o tema.
+   O `:root pre.code` abaixo é só para limitar o alcance ao bloco de código.
+   --------------------------------------------------------------------------------------------- */
+
+:root pre.code .sy-comment {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+:root pre.code .sy-string {
+  color: var(--ok-text);
+}
+
+:root pre.code .sy-constant {
+  color: var(--accent-3-text);
+}
+
+:root pre.code .sy-keyword,
+:root pre.code .sy-storage {
+  color: var(--accent-text);
+}
+
+:root pre.code .sy-entity.sy-name.sy-function,
+:root pre.code .sy-support.sy-function,
+:root pre.code .sy-meta.sy-function-call {
+  color: var(--accent-2-text);
+}
+
+:root pre.code .sy-entity.sy-name.sy-type,
+:root pre.code .sy-entity.sy-name.sy-class,
+:root pre.code .sy-support.sy-type,
+:root pre.code .sy-support.sy-class {
+  color: var(--warn-text);
+}
+
+:root pre.code .sy-variable {
+  color: var(--text-1);
+}
+
+:root pre.code .sy-keyword.sy-operator,
+:root pre.code .sy-punctuation {
+  color: var(--text-2);
+}
+
+/* Nome da linguagem no canto do bloco. */
+pre.code[data-lang]::before {
+  content: attr(data-lang);
+  display: block;
+  float: right;
+  font-size: var(--fs-50);
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Diff (Edit / Write / MultiEdit) — `commands/chat/diff.rs`
+   --------------------------------------------------------------------------------------------- */
+
+.diff {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  font-size: var(--fs-100);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-3);
+}
+
+.diff-file {
+  font-family: var(--font-mono);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+.diff-note {
+  color: var(--text-3);
+}
+
+.diff-stat {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-stat .add {
+  color: var(--ok-text);
+}
+
+.diff-stat .del {
+  color: var(--danger-text);
+}
+
+.diff-body {
+  max-height: 460px;
+  overflow: auto;
+}
+
+.diff-empty {
+  padding: 6px 10px;
+  font-size: var(--fs-100);
+  color: var(--text-3);
+}
+
+.diff table {
+  border-collapse: collapse;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-100);
+  line-height: var(--lh-body);
+}
+
+.diff td {
+  padding: 0 8px;
+  vertical-align: top;
+  border: 0;
+}
+
+/* Coluna de número de linha: estreita, à direita, não selecionável (para copiar só o código). */
+.diff td.ln {
+  width: 1%;
+  min-width: 34px;
+  text-align: right;
+  color: var(--text-3);
+  user-select: none;
+  padding: 0 6px;
+}
+
+.diff td.tx {
+  white-space: pre;
+}
+
+.diff .sg {
+  display: inline-block;
+  width: 14px;
+  color: var(--text-3);
+  user-select: none;
+}
+
+/* Os 14% são o máximo que ainda deixa `--text-1` em 4.5:1 sobre a faixa colorida. */
+.diff tr.add {
+  background: color-mix(in srgb, var(--ok-text) 14%, transparent);
+}
+
+.diff tr.add .sg {
+  color: var(--ok-text);
+}
+
+.diff tr.del {
+  background: color-mix(in srgb, var(--danger-text) 13%, transparent);
+}
+
+.diff tr.del .sg {
+  color: var(--danger-text);
+}
+
+.diff tr.hunk td {
+  color: var(--text-3);
+  background: var(--surface-3);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Listas montadas por `enhance_tool` (AskUserQuestion, TodoWrite, ExitPlanMode)
+   --------------------------------------------------------------------------------------------- */
+
+.q-list,
+.todo-list {
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: var(--fs-100);
+}
+
+.todo-list {
+  list-style: none;
+  padding-left: 4px;
+}
+
+.todo {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+/* A marca de cada tarefa é um ícone do lucide desenhado por MÁSCARA, e não um glifo de texto:
+   o backend manda um `<span class="todo-mark">` vazio e o desenho mora aqui. `mask` em vez de
+   `background-image` para a cor sair de `currentColor` — assim a marca acompanha o estado
+   (concluída fica apagada, em andamento fica no acento) e o tema sem precisar de três SVGs. */
+.todo-mark {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  background: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  /* lucide `square`: a tarefa ainda não começou. */
+  -webkit-mask-image: var(--todo-icone);
+  mask-image: var(--todo-icone);
+  --todo-icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3C/svg%3E");
+}
+
+/* lucide `square-check`. */
+.todo.completed .todo-mark {
+  --todo-icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
+}
+
+/* lucide `loader-circle`: a tarefa está em andamento. */
+.todo.in_progress .todo-mark {
+  color: var(--acc-text);
+  --todo-icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v4'/%3E%3Cpath d='m16.2 7.8 2.9-2.9'/%3E%3Cpath d='M18 12h4'/%3E%3Cpath d='m16.2 16.2 2.9 2.9'/%3E%3Cpath d='M12 18v4'/%3E%3Cpath d='m4.9 19.1 2.9-2.9'/%3E%3Cpath d='M2 12h4'/%3E%3Cpath d='m4.9 4.9 2.9 2.9'/%3E%3C/svg%3E");
+}
+
+.todo.completed {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+/* O risco é só no texto: riscar a marca também deixa a linha suja. */
+.todo.completed .todo-mark {
+  text-decoration: none;
+}
+
+.todo.in_progress {
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+/* `.muted` aparece no HTML do backend (q-list, avisos): aqui é o terciário do tema. */
+.prose .muted,
+.q-list .muted,
+.tool-html .muted {
+  color: var(--text-3);
+}
+
+.prose.plan {
+  padding: 4px 6px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Streaming: cauda crua + cursor
+   ---------------------------------------------------------------------------------------------
+   O backend renderiza o markdown de tempos em tempos; entre duas renderizações o resto do texto
+   aparece cru (`.raw-tail`), para a resposta não "engasgar" entre blocos. O cursor é só
+   `opacity` animado, nada de layout.
+   --------------------------------------------------------------------------------------------- */
+
+.raw-tail {
+  white-space: pre-wrap;
+}
+
+.chat-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--acc);
+  border-radius: 1px;
+  animation: chat-blink 1s steps(1) infinite;
+}
+
+/* No raciocínio o cursor é discreto: é texto secundário, não a resposta. */
+.chat-thinking .chat-cursor {
+  background: var(--text-3);
+}
+
+@keyframes chat-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+:root[data-motion="reduced"] .chat-cursor {
+  animation: none;
+}

@@ -59,7 +59,11 @@ fn probe_version(exe: &PathBuf) -> Result<String> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let mut child = cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().with_context(|| format!("não consegui executar {}", exe.display()))?;
+    let mut child = cmd
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .with_context(|| format!("não consegui executar {}", exe.display()))?;
 
     // `wait_timeout` exigiria outra dependência: fazemos a espera na mão, em passos curtos.
     let started = std::time::Instant::now();

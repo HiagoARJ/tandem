@@ -93,8 +93,7 @@ fn from_texts(old: &str, new: &str, numbered: bool) -> Vec<Hunk> {
 
 /// Arquivo novo: todas as linhas como adição.
 fn all_added(content: &str) -> Vec<Hunk> {
-    let lines: Vec<Line> =
-        content.lines().enumerate().map(|(i, l)| Line { tag: '+', old: None, new: Some(i + 1), text: l.to_string() }).collect();
+    let lines: Vec<Line> = content.lines().enumerate().map(|(i, l)| Line { tag: '+', old: None, new: Some(i + 1), text: l.to_string() }).collect();
     if lines.is_empty() {
         vec![]
     } else {
@@ -181,11 +180,7 @@ pub fn tool_diff(name: &str, input: &Value, result: Option<&Value>) -> Option<St
                 return Some(render(path, &from_patch(p), None));
             }
             let edits = input.get("edits")?.as_array()?;
-            let hunks: Vec<Hunk> = edits
-                .iter()
-                .filter_map(|e| Some(from_texts(s(e, "old_string")?, s(e, "new_string")?, false)))
-                .flatten()
-                .collect();
+            let hunks: Vec<Hunk> = edits.iter().filter_map(|e| Some(from_texts(s(e, "old_string")?, s(e, "new_string")?, false))).flatten().collect();
             Some(render(path, &hunks, Some(&format!("{} edição(ões)", edits.len()))))
         }
         "Write" => {

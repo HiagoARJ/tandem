@@ -120,19 +120,26 @@ export const useApp = create<AppState>((set, get) => ({
   setActive: (id) => set({ active: id }),
 
   /**
-   * Atualiza o título de uma aba de chat, se mudou.
+   * Atualiza a conversa de uma aba de chat (título e, numa conversa nova, a própria sessão).
    *
-   * O CLI gera o título depois da primeira resposta, então uma aba aberta como "Nova conversa"
-   * precisa mudar de nome. Só mexemos quando o texto é diferente, para não re-renderizar à toa.
+   * Dois casos, e os dois importam:
+   * 1. a aba já aponta para uma conversa e o CLI gerou um título melhor — só troca o texto;
+   * 2. a aba foi aberta como "Nova conversa" (`session: null`) e o CLI acabou de criar o
+   *    `.jsonl`: aí a aba PASSA A APONTAR para essa conversa. Sem isso ela ficaria "Nova
+   *    conversa" para sempre e abrir a mesma conversa pela barra lateral criaria uma 2ª aba,
+   *    porque `sameSession` compara o id da sessão.
+   *
+   * Em qualquer caso, só mexemos quando algo mudou de verdade, para não re-renderizar à toa.
    */
   retitle: (id, kind) => {
     if (kind.kind !== "chat" || !kind.target.session) return;
-    const titulo = kind.target.session.title;
+    const nova = kind.target.session;
     set((s) => ({
       tabs: s.tabs.map((t) => {
-        if (t.id !== id || t.kind.kind !== "chat" || !t.kind.target.session) return t;
-        if (t.kind.target.session.title === titulo) return t;
-        return { ...t, kind: { kind: "chat", target: { ...t.kind.target, session: { ...t.kind.target.session, title: titulo } } } };
+        if (t.id !== id || t.kind.kind !== "chat") return t;
+        const atual = t.kind.target.session;
+        if (atual && atual.id === nova.id && atual.path === nova.path && atual.title === nova.title) return t;
+        return { ...t, kind: { kind: "chat", target: { ...t.kind.target, session: nova } } };
       }),
     }));
   },

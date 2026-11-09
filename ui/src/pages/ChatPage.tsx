@@ -1,52 +1,43 @@
 /**
- * ===== LUGAR DO CHAT (leva 2) =====
+ * Ponto de entrada do chat. O porte de verdade está em `src/chat/**`:
  *
- * Este arquivo é o ponto de entrada do chat. Hoje é um marcador; quem porta é o agente do chat.
+ * | arquivo                   | o que é                                                      |
+ * |---------------------------|--------------------------------------------------------------|
+ * | `chat/ChatView.tsx`       | a visão: cabeçalho, avisos, miolo rolável, cauda ao vivo      |
+ * | `chat/store.ts`           | o estado da aba (porte da struct `Chat` de sinais do Leptos)  |
+ * | `chat/Transcript.tsx`     | mensagens, raciocínio, cards de ferramenta com diff           |
+ * | `chat/Permission.tsx`     | permissão, aprovação de plano e perguntas                     |
+ * | `chat/Composer.tsx`       | entrada, menus `/` e `@`, imagens, seletores, fila            |
+ * | `chat/ImageViewer.tsx`    | visualizador de imagem em tela cheia (o pedido novo)          |
+ * | `chat/api.ts`             | comandos `chat_*` e roteamento do evento `chat-event`          |
+ * | `chat/types.ts`           | tipos do `chat-event` e dos comandos                          |
+ * | `chat/chat.css`           | estilo do HTML que o backend manda (markdown, código, diff)   |
  *
- * O QUE PORTAR: `ui-leptos/src/chat/` (mod.rs, transcript.rs, composer.rs, permission.rs,
- * subagent.rs, api.rs, types.rs) e `ui-leptos/styles/chat.css`.
- *
- * CONTRATO QUE A FUNDAÇÃO OFERECE
- * - props: exatamente as que a aba passa (`tab`, `account`, `project`, `session`). O `tab` é o id
- *   da aba, e serve para duas coisas:
- *   1. `useApp.getState().setBusy(tab, true | false)` — liga e desliga o pulso na aba e o
- *      "gerando resposta…" da barra de status. **Chame nos dois sentidos**, inclusive no erro;
- *   2. `useApp.getState().retitle(tab, { kind: "chat", target })` — quando o CLI gerar o título
- *      da conversa, para a aba deixar de ser "Nova conversa".
- * - acento da conta: ponha `style={{ ["--acc" as string]: colorOf(account) }}` no contêiner raiz
- *   da visão. Tudo dentro (borda da conversa, bolha do usuário, brilhos) herda, e aí basta usar
- *   as utilidades `bg-acc-soft`, `text-acc-text`, `border-acc-line`.
- * - vidro: `glass-2` no painel da transcrição e no compositor. **Nunca** `glass-*` numa mensagem
- *   individual: a transcrição rola, e `backdrop-filter` por mensagem trava a rolagem. Mensagem
- *   usa `bg-surface-2` ou `bg-acc-soft`.
- * - movimento: `src/lib/motion.ts`. Mensagem nova entrando → `rowVariants` + `slide`;
- *   ferramenta que expande → `collapseVariants` + `reflow`; diálogo de permissão → `Modal`.
- * - `html` e `input_html` de `Item` já vêm sanitizados do backend (`src-tauri/src/render.rs`):
- *   pode usar `dangerouslySetInnerHTML`. O CSS do realce de código vem de `api.syntaxCss()`.
- * - os tipos `Item`, `ToolResult` e `Transcript` já estão em `src/lib/types.ts`; os que faltarem
- *   (eventos de streaming, pedido de permissão) acrescente lá, no mesmo estilo.
+ * Esta página só repassa as props da aba — e existe para o `App.tsx` (compartilhado) não ter de
+ * conhecer a estrutura interna do módulo de chat.
  */
 
-import { MessageSquare } from "lucide-react";
 import type { SessionRef } from "../lib/types";
-import { EmptyState } from "../components/Glass";
+import { ChatView } from "../chat/ChatView";
 
 export interface ChatPageProps {
-  /** Id da aba. Use com `setBusy` e `retitle` (ver o comentário no topo). */
+  /** Id da aba. A loja do chat usa com `setBusy` e `retitle` (ver `chat/store.ts`). */
   tab: number;
   account: string;
   project: string;
   session: SessionRef | null;
 }
 
-export function ChatPage({ account, project, session }: ChatPageProps) {
-  return (
-    <EmptyState
-      icon={MessageSquare}
-      title={session ? session.title : "Nova conversa"}
-      description={`A visão de chat ainda não foi portada para React. Conta: ${account} · Pasta: ${project}`}
-      plain
-      className="layer h-full justify-center"
-    />
-  );
+export function ChatPage({ tab, account, project, session }: ChatPageProps) {
+  /**
+   * **Sem `key` derivada da sessão, de propósito.** Uma conversa nova começa com
+   * `session: null` e GANHA uma sessão quando o CLI grava o `.jsonl` (a loja chama `retitle`, e
+   * a aba do `App` passa a trazer `session` preenchida). Se a `key` dependesse de
+   * `session?.id`, essa mudança desmontaria a visão no meio da primeira resposta: a loja
+   * morreria, o `chat_close` mataria o processo e a transcrição recém-escrita sumiria da tela.
+   *
+   * A identidade da visão é a ABA, e o `App` já a mantém com `key={t.id}`. `createChat` só lê
+   * `session` na criação; daí em diante quem manda é a própria loja.
+   */
+  return <ChatView tab={tab} account={account} project={project} session={session} />;
 }

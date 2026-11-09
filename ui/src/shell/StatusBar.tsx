@@ -3,14 +3,15 @@
  * contas em versão compacta, o estado do `claude.exe`, quantas abas de chat estão abertas e o
  * tema em vigor.
  *
- * Porte de `ui-leptos/src/status_bar.rs`, com uma diferença deliberada: os limites vêm do
- * `AccountView.limits` (o cache do CLI, que já chega em `list_accounts`), e não do `Hub` de
- * métricas. O `Hub` tem projeção e dado ao vivo, mas pertence ao painel de consumo, que outro
- * agente vai portar.
+ * Porte de `ui-leptos/src/status_bar.rs`.
  *
- * **Contrato para o agente do painel:** quando o `Hub` existir em React, troque
- * `<AccountLimits>` abaixo pela versão rica (projeção + aviso de estouro + idade do dado). O
- * resto da barra não precisa mudar.
+ * **Limites: versão rica, com o cache do CLI como rede de segurança.** Desde o porte do painel
+ * de consumo, os limites vêm de `metrics_limits` (`src/dashboard/store.ts`), que sabe a projeção
+ * (ritmo %/h, previsão de 100%, aviso de estouro antes do reset), a idade do dado e **a origem de
+ * cada número** — `live` é um `rate_limit_event` de uma conversa aberta agora, `cache` é o que o
+ * Claude Code gravou no `.claude.json`. Enquanto o módulo de métricas não respondeu (ou a conta
+ * ainda não tem dado nenhum), a barra cai no `AccountView.limits`, que já chega pronto em
+ * `list_accounts` — assim ela nunca fica vazia esperando o índice.
  */
 
 import { AnimatePresence, motion } from "motion/react";
@@ -25,8 +26,10 @@ import { pct } from "../lib/format";
 import { Dot, GlowDot } from "../components/Badge";
 import { MiniLimits } from "../components/Meter";
 import { Tooltip } from "../components/Tooltip";
+import { compactLimits, MiniLimitsLive } from "../dashboard/MiniLimitsLive";
+import { useMetrics } from "../dashboard/store";
 
-/** Resumo de limite de uma conta que não é a ativa: "5h 42% · sem 11%". */
+/** Resumo de limite de uma conta que não é a ativa, a partir do cache do CLI (reserva). */
 function compact(a: AccountView): string {
   const f = limitWindow(a.limits, "five_hour")?.percent;
   const w = limitWindow(a.limits, "seven_day")?.percent;
@@ -46,6 +49,8 @@ export function StatusBar() {
   const tema = useThemeDef();
   const fx = useTheme((s) => s.fx);
   const backdrop = useTheme((s) => s.backdrop);
+  // Limites do módulo de métricas (projeção + origem). Vazio até a primeira resposta.
+  const ricos = useMetrics((s) => s.limits);
 
   const atualId = activeAccount ?? config?.default_account ?? null;
   const atual = accounts.find((a) => a.id === atualId);
@@ -68,7 +73,12 @@ export function StatusBar() {
       )}
       {atual && (
         <button type="button" className="cursor-pointer" title="Clique para abrir Consumo" onClick={() => open({ kind: "usage" })}>
-          <MiniLimits limits={atual.limits} />
+          {/* Versão rica quando o módulo de métricas já tem dado desta conta; senão, o cache. */}
+          {ricos.find((l) => l.account === atual.id)?.has_data ? (
+            <MiniLimitsLive account={atual.id} />
+          ) : (
+            <MiniLimits limits={atual.limits} />
+          )}
         </button>
       )}
 
@@ -96,7 +106,8 @@ export function StatusBar() {
           <button type="button" onClick={() => open({ kind: "usage" })} className="flex cursor-pointer items-center gap-1.5">
             <Dot color={a.color} size={8} />
             <span className="text-fg-2">{a.name}</span>
-            <span className="tabular text-muted">{compact(a)}</span>
+            {/* Mesmo critério da conta ativa: o número do módulo de métricas, ou o do cache. */}
+            <span className="tabular text-muted">{compactLimits(ricos.find((l) => l.account === a.id)) ?? compact(a)}</span>
           </button>
         </Tooltip>
       ))}

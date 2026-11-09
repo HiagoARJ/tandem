@@ -436,12 +436,15 @@ fn enhance_tool(item: &mut Item, input: &Value, tool_use_result: Option<&Value>)
             let mut h = String::from("<ul class=\"todo-list\">");
             for t in &todos {
                 let st = s(t, "status").unwrap_or("pending");
-                let mark = match st {
-                    "completed" => "☑",
-                    "in_progress" => "◐",
-                    _ => "☐",
-                };
-                h.push_str(&format!("<li class=\"todo {}\"><span>{mark}</span> {}</li>", escape(st), escape(s(t, "content").unwrap_or(""))));
+                // A marca é um `<span>` VAZIO: quem desenha é o CSS da interface
+                // (`ui/src/chat/chat.css`), com o ícone do lucide em máscara. Antes vinham os
+                // glifos `☑ ◐ ☐` daqui, e eles dependiam de a fonte do Windows ter aqueles
+                // caracteres — num Windows sem a Segoe UI Symbol certa viravam quadradinhos.
+                h.push_str(&format!(
+                    "<li class=\"todo {}\"><span class=\"todo-mark\" aria-hidden=\"true\"></span><span>{}</span></li>",
+                    escape(st),
+                    escape(s(t, "content").unwrap_or(""))
+                ));
             }
             h.push_str("</ul>");
             *input_html = h;
@@ -1128,17 +1131,26 @@ pub async fn list_files(cwd: String, query: String, limit: Option<usize>) -> Cmd
     .await
 }
 
+/// Valida que `path` é um `.jsonl` **dentro** das pastas de conversa das contas.
+///
+/// É a única porta de entrada para ler transcrição por caminho vindo do JS: sem isto, uma UI
+/// comprometida (ou um bug) poderia pedir qualquer arquivo do disco.
+fn checked_session_path(cfg: &Config, path: &str) -> anyhow::Result<PathBuf> {
+    let inside = cfg.accounts.iter().any(|a| paths::has_prefix(path, &a.projects_dir().to_string_lossy()));
+    let p = PathBuf::from(path);
+    if !inside || p.extension().is_none_or(|e| e != "jsonl") || path.contains("..") {
+        anyhow::bail!("caminho fora das pastas de conversa das contas: {path}");
+    }
+    Ok(p)
+}
+
 /// Transcrição de uma conversa salva, como `load_transcript`, mas com os cards de edição
 /// em diff (usa o `toolUseResult.structuredPatch` gravado no `.jsonl`).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn chat_history<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<Transcript> {
     blocking(move || {
         let cfg = state::config(&app);
-        let inside = cfg.accounts.iter().any(|a| paths::has_prefix(&path, &a.projects_dir().to_string_lossy()));
-        let p = PathBuf::from(&path);
-        if !inside || p.extension().is_none_or(|e| e != "jsonl") || path.contains("..") {
-            anyhow::bail!("caminho fora das pastas de conversa das contas: {path}");
-        }
+        let p = checked_session_path(&cfg, &path)?;
         let lines = relay_core::sessions::load_transcript(&p)?;
         let mut t = transcript::build(&lines);
         // tool_use_id -> (entrada, toolUseResult).
@@ -1169,6 +1181,125 @@ pub async fn chat_history<R: Runtime>(app: AppHandle<R>, path: String) -> CmdRes
             }
         }
         Ok(t)
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Imagens (visualizador de imagem da UI)
+// ---------------------------------------------------------------------------
+
+/// Imagem de uma mensagem, no mesmo formato que a UI manda em `chat_send`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageData {
+    pub media_type: String,
+    /// Base64 **sem** o prefixo `data:`.
+    pub data: String,
+}
+
+/// Imagens (base64) de uma mensagem do histórico, pelo `uuid` da linha do `.jsonl`.
+///
+/// Existe porque o markdown que vai para a UI é sanitizado e **nunca** contém `<img>`
+/// (`render.rs`), e `Item::User` só carrega a CONTAGEM de imagens. O visualizador precisa dos
+/// pixels, e eles vêm por aqui **sob demanda**: uma conversa com dezenas de capturas de tela tem
+/// megabytes de base64, e mandar tudo junto com a transcrição deixaria a abertura lenta para
+/// todo mundo — inclusive para quem nunca vai clicar numa imagem.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn chat_message_images<R: Runtime>(app: AppHandle<R>, path: String, uuid: String) -> CmdResult<Vec<ImageData>> {
+    blocking(move || {
+        let cfg = state::config(&app);
+        let p = checked_session_path(&cfg, &path)?;
+        if uuid.trim().is_empty() {
+            anyhow::bail!("mensagem sem uuid: não dá para achar as imagens dela");
+        }
+        let lines = relay_core::sessions::load_transcript(&p)?;
+        let mut out = vec![];
+        for v in lines.iter().filter(|v| s(v, "uuid") == Some(uuid.as_str())) {
+            for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+                if s(b, "type") != Some("image") {
+                    continue;
+                }
+                // `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`
+                let src = b.get("source");
+                let (Some(mt), Some(d)) = (src.and_then(|x| s(x, "media_type")), src.and_then(|x| s(x, "data"))) else { continue };
+                out.push(ImageData { media_type: mt.to_string(), data: d.to_string() });
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Decodifica base64 padrão (tolera quebras de linha e falta de `=`).
+///
+/// Escrito à mão de propósito: são 20 linhas, e acrescentar o crate `base64` como dependência
+/// direta do app só para salvar uma imagem não se paga.
+fn b64_decode(text: &str) -> anyhow::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes() {
+        let v: u32 = match c {
+            b'A'..=b'Z' => (c - b'A') as u32,
+            b'a'..=b'z' => (c - b'a') as u32 + 26,
+            b'0'..=b'9' => (c - b'0') as u32 + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => anyhow::bail!("base64 inválido na imagem"),
+        };
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// Nome de arquivo seguro, com a extensão certa (o sugerido vem da UI, logo é entrada externa).
+fn safe_image_name(suggested: &str, ext: &str) -> String {
+    let base: String = suggested
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("imagem")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' })
+        .take(80)
+        .collect();
+    let base = base.trim().trim_matches('.');
+    let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base);
+    let stem = if stem.is_empty() { "imagem" } else { stem };
+    format!("{stem}.{ext}")
+}
+
+/// Abre o diálogo nativo de salvar e grava a imagem. `None` = o usuário cancelou.
+///
+/// O diálogo é nativo (do Rust), e não um `<a download>` do WebView: o WebView2 baixaria para a
+/// pasta de downloads sem deixar escolher onde, e com nome gerado.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn chat_save_image<R: Runtime>(app: AppHandle<R>, media_type: String, data: String, suggested_name: String) -> CmdResult<Option<String>> {
+    let bytes = b64_decode(&data)?;
+    if bytes.is_empty() {
+        return Err(fail("imagem vazia"));
+    }
+    blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let ext = match media_type.as_str() {
+            "image/png" => "png",
+            "image/jpeg" => "jpg",
+            "image/gif" => "gif",
+            "image/webp" => "webp",
+            other => anyhow::bail!("formato de imagem não suportado: {other}"),
+        };
+        let name = safe_image_name(&suggested_name, ext);
+        // `blocking_*` só pode rodar fora da thread principal: estamos dentro de `blocking`.
+        let escolha = app.dialog().file().set_title("Salvar imagem").set_file_name(&name).add_filter("Imagem", &[ext]).blocking_save_file();
+        let Some(f) = escolha else { return Ok(None) };
+        let p = f.into_path()?;
+        std::fs::write(&p, &bytes)?;
+        Ok(Some(p.to_string_lossy().into_owned()))
     })
     .await
 }
@@ -1226,6 +1357,8 @@ command_group!(
     chat_bypass_allowed,
     list_files,
     chat_history,
+    chat_message_images,
+    chat_save_image,
 );
 
 #[cfg(test)]
@@ -1259,6 +1392,36 @@ mod tests {
         let it = Item::System { ts: None, level: "info".into(), html: "x".into() };
         let v = serde_json::to_value(ChatEvent::Item { key: "k".into(), item: it }).unwrap();
         assert_eq!(v["data"]["item"]["kind"], "system");
+    }
+
+    #[test]
+    fn base64_round_trip() {
+        // "oi" -> "b2k=" (com padding) e "b2k" (sem) dão os mesmos bytes.
+        assert_eq!(b64_decode("b2k=").unwrap(), b"oi");
+        assert_eq!(b64_decode("b2k").unwrap(), b"oi");
+        // Um PNG de 1x1 começa sempre com a assinatura \x89PNG.
+        let png = b64_decode("iVBORw0KGgoAAAANSUhEUg==").unwrap();
+        assert_eq!(&png[..4], b"\x89PNG");
+        // Quebras de linha no meio do base64 (como o `.jsonl` às vezes traz) não quebram.
+        assert_eq!(b64_decode("b2\n k=").unwrap(), b"oi");
+        assert!(b64_decode("não é base64").is_err());
+    }
+
+    #[test]
+    fn image_file_names_are_sanitized() {
+        assert_eq!(safe_image_name("captura.png", "png"), "captura.png");
+        assert_eq!(safe_image_name("..\\..\\windows\\system32\\x", "png"), "x.png");
+        assert_eq!(safe_image_name("foto:1*?.jpeg", "jpg"), "foto_1__.jpg");
+        assert_eq!(safe_image_name("", "webp"), "imagem.webp");
+    }
+
+    #[test]
+    fn session_path_must_be_inside_account_folders() {
+        let cfg = Config::default();
+        // Sem contas nenhum caminho vale, e a mensagem diz por quê.
+        let e = checked_session_path(&cfg, "C:\\qualquer\\coisa.jsonl").unwrap_err();
+        assert!(e.to_string().contains("fora das pastas de conversa"));
+        assert!(checked_session_path(&cfg, "C:\\x\\..\\y.jsonl").is_err());
     }
 
     #[test]

@@ -1,15 +1,13 @@
 /**
- * ===== LUGAR DA TRANSCRIÇÃO DE SUB-AGENTE (leva 2, agente do chat) =====
+ * Ponto de entrada da aba de transcrição de sub-agente (ferramenta `Task`).
  *
- * Marcador. É a mesma transcrição do chat, só de leitura: porte junto com `ChatPage`, a partir de
- * `ui-leptos/src/chat/subagent.rs`. A aba já chega com `path` (o `.jsonl` em
- * `projects/<proj>/<sessionId>/subagents/`) e `label`.
+ * É a mesma transcrição do chat, só de leitura. O porte está em `src/chat/SubagentView.tsx`
+ * (a partir de `ui-leptos/src/chat/subagent.rs`); aqui só repassamos as props da aba.
  */
 
-import { Bot } from "lucide-react";
-import { EmptyState } from "../components/Glass";
+import { SubagentView } from "../chat/SubagentView";
 
 export function SubagentPage({ path, label }: { path: string; label: string }) {
-  return <EmptyState icon={Bot} title={label} description={`Transcrição de sub-agente ainda não portada. Arquivo: ${path}`} plain
-      className="layer h-full justify-center" />;
+  // `key` pelo caminho: cada `.jsonl` é uma transcrição independente, com a própria carga.
+  return <SubagentView key={path} path={path} label={label} />;
 }
