@@ -32,7 +32,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronRight, CircleCheck, CircleX, Clock, ExternalLink, Image as ImageIcon, Loader2, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleX, Clock, ExternalLink, Image as ImageIcon, Loader2, MessageSquare, TriangleAlert } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import { fullTime, relTime } from "../lib/format";
@@ -178,44 +178,54 @@ function Disclosure({
    Imagens de uma mensagem
    ============================================================================================= */
 
-/** Cache por (arquivo, uuid): evita reler o `.jsonl` a cada montagem do item. */
+/** Cache por (arquivo, origem): evita reler o `.jsonl` a cada montagem do item. */
 const cacheImagens = new Map<string, Promise<ImageData[]>>();
 
-function imagensDoHistorico(path: string, uuid: string): Promise<ImageData[]> {
-  const chave = `${path}#${uuid}`;
+/** `uuid` = anexo de uma mensagem; `tool_use_id` = imagem dentro do resultado da ferramenta. */
+type Origem = { uuid: string; toolUseId?: undefined } | { toolUseId: string; uuid?: undefined };
+
+function imagensDoHistorico(path: string, origem: Origem): Promise<ImageData[]> {
+  const chave = `${path}#${origem.uuid ?? ""}#${origem.toolUseId ?? ""}`;
   let p = cacheImagens.get(chave);
   if (!p) {
     // Falha vira lista vazia: a mensagem cai no selo "N imagem(ns)" em vez de quebrar o item.
-    p = chatApi.messageImages(path, uuid).catch(() => [] as ImageData[]);
+    p = chatApi.messageImages({ path, uuid: origem.uuid, tool_use_id: origem.toolUseId }).catch(() => [] as ImageData[]);
     cacheImagens.set(chave, p);
   }
   return p;
 }
 
 /**
- * Imagens de uma mensagem do usuário, de duas fontes:
+ * Imagens de uma mensagem ou de um resultado de ferramenta, de duas fontes:
  * - **desta sessão**: ficam na loja (`sentImages`), já em base64, porque foi a UI que as leu;
- * - **do histórico**: vêm de `chat_message_images` pelo `uuid` da linha do `.jsonl`, SOB
- *   DEMANDA. O markdown do backend é sanitizado e nunca tem `<img>`, e `Item::User` só traz a
- *   contagem — sem este comando não existiria preview de imagem antiga.
+ * - **do histórico**: vêm de `chat_message_images` SOB DEMANDA. O markdown do backend é
+ *   sanitizado e nunca tem `<img>`, e a transcrição só traz a contagem — sem esse comando não
+ *   existiria preview de imagem antiga.
+ *
+ * O backend cobre as três formas que o CLI grava: bloco `image` no topo da mensagem, anotação
+ * `[Image: source: …]` apontando para um arquivo no disco, e imagem aninhada no `tool_result`
+ * (um `Read` de `.png`). Aqui a diferença é só qual chave vai no pedido.
  */
-function useMessageImages(entryKey: string, uuid: string, quantas: number): ChatImage[] {
+function useMessageImages(entryKey: string, origem: Origem, quantas: number): ChatImage[] {
   const enviadas = useChat((s) => s.sentImages[entryKey]);
   const sessionPath = useChat((s) => s.sessionPath);
   const [doDisco, setDoDisco] = useState<ChatImage[]>([]);
+  const id = origem.uuid ?? origem.toolUseId ?? "";
 
   const temEnviadas = !!enviadas?.length;
   useEffect(() => {
-    if (temEnviadas || !quantas || !uuid || !sessionPath) return;
+    if (temEnviadas || !quantas || !id || !sessionPath) return;
     let vivo = true;
-    void imagensDoHistorico(sessionPath, uuid).then((lista) => {
+    void imagensDoHistorico(sessionPath, origem).then((lista) => {
       if (!vivo) return;
-      setDoDisco(lista.map((im, i) => ({ id: `hist-${uuid}-${i}`, mediaType: im.media_type, data: im.data, name: `imagem-${i + 1}` })));
+      setDoDisco(lista.map((im, i) => ({ id: `hist-${id}-${i}`, mediaType: im.media_type, data: im.data, name: `imagem-${i + 1}` })));
     });
     return () => {
       vivo = false;
     };
-  }, [temEnviadas, quantas, uuid, sessionPath]);
+    // `origem` é recriado a cada render; quem identifica o pedido é `id`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [temEnviadas, quantas, id, sessionPath]);
 
   return useMemo(() => {
     if (enviadas?.length) return enviadas.map((im, i) => ({ id: `env-${entryKey}-${i}`, mediaType: im.media_type, data: im.data, name: im.name }));
@@ -223,19 +233,30 @@ function useMessageImages(entryKey: string, uuid: string, quantas: number): Chat
   }, [enviadas, doDisco, entryKey]);
 }
 
-function MessageImages({ entryKey, uuid, quantas }: { entryKey: string; uuid: string; quantas: number }) {
-  const imagens = useMessageImages(entryKey, uuid, quantas);
+function MessageImages({
+  entryKey,
+  origem,
+  quantas,
+  alinharAEsquerda,
+}: {
+  entryKey: string;
+  origem: Origem;
+  quantas: number;
+  /** Mensagem do usuário alinha à direita; cartão de ferramenta, à esquerda. */
+  alinharAEsquerda?: boolean;
+}) {
+  const imagens = useMessageImages(entryKey, origem, quantas);
   if (!quantas) return null;
   // Sem os pixels (mensagem antiga que não deu para reler): mostra ao menos quantas eram.
   if (!imagens.length) {
     return (
-      <Badge tone="neutral" icon={ImageIcon} className="self-end">
+      <Badge tone="neutral" icon={ImageIcon} className={alinharAEsquerda ? "self-start" : "self-end"}>
         {quantas} imagem(ns) anexada(s)
       </Badge>
     );
   }
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className={cn("flex flex-wrap gap-2", alinharAEsquerda ? "justify-start" : "justify-end")}>
       {imagens.map((_, i) => (
         <Thumb key={imagens[i]!.id} images={imagens} index={i} size={72} />
       ))}
@@ -247,29 +268,47 @@ function MessageImages({ entryKey, uuid, quantas }: { entryKey: string; uuid: st
    Saída da ferramenta
    ============================================================================================= */
 
-function ToolOutput({ r }: { r: ToolResult }) {
+function ToolOutput({ r, toolUseId, readOnly }: { r: ToolResult; toolUseId: string; readOnly?: boolean }) {
   const longo = r.html.length > CORTE_CHARS || (r.html.match(/\n/g)?.length ?? 0) > CORTE_LINHAS;
   const [aberto, setAberto] = useState(false);
   const cortado = longo && !aberto;
+  // Resultado só de IMAGEM (um `Read` de `.png`) não tem texto nenhum: sem rótulo e sem caixa
+  // vazia embaixo da miniatura.
+  const temTexto = r.html.trim().length > 0;
   return (
     <div className="flex flex-col gap-1">
-      <div className={cn("text-2xs tracking-wide uppercase", r.is_error ? "text-danger-text" : "text-muted")}>{r.is_error ? "erro" : "resultado"}</div>
-      <div className="relative">
-        <div className={cn("min-w-0", cortado && "max-h-[210px] overflow-hidden")} dangerouslySetInnerHTML={{ __html: r.html }} />
-        {/* Esfumaçado no corte: deixa claro que tem mais texto embaixo. */}
-        {cortado && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-10"
-            style={{ background: "linear-gradient(transparent, var(--surface-2))" }}
-          />
-        )}
-      </div>
-      {longo && (
+      {temTexto && (
+        <div className={cn("text-2xs tracking-wide uppercase", r.is_error ? "text-danger-text" : "text-muted")}>{r.is_error ? "erro" : "resultado"}</div>
+      )}
+      {temTexto && (
+        <div className="relative">
+          <div className={cn("min-w-0", cortado && "max-h-[210px] overflow-hidden")} dangerouslySetInnerHTML={{ __html: r.html }} />
+          {/* Esfumaçado no corte: deixa claro que tem mais texto embaixo. */}
+          {cortado && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-10"
+              style={{ background: "linear-gradient(transparent, var(--surface-2))" }}
+            />
+          )}
+        </div>
+      )}
+      {longo && temTexto && (
         <button type="button" onClick={() => setAberto((v) => !v)} className="press self-start text-xs text-accent-text hover:underline">
           {aberto ? "ver menos" : "ver mais"}
         </button>
       )}
+      {/* Um `Read` de imagem devolve os pixels DENTRO do resultado: vira miniatura, como num
+          anexo de mensagem. Na aba somente leitura fica só o selo (ela não conhece o `.jsonl`
+          da conversa principal, que é de onde a imagem seria lida). */}
+      {r.images > 0 &&
+        (readOnly ? (
+          <Badge tone="neutral" icon={ImageIcon}>
+            {r.images} imagem(ns)
+          </Badge>
+        ) : (
+          <MessageImages entryKey={`tool-${toolUseId}`} origem={{ toolUseId }} quantas={r.images} alinharAEsquerda />
+        ))}
       {r.truncated && <div className="text-xs text-muted">(saída cortada pelo app)</div>}
     </div>
   );
@@ -307,10 +346,77 @@ function SubagentLinks({ lista }: { lista: SubagentInfo[] }) {
 }
 
 /* =============================================================================================
+   Sub-agente trabalhando (cartão `Task` durante a execução)
+   ============================================================================================= */
+
+/**
+ * O que o sub-agente está fazendo agora, dentro do cartão `Task`.
+ *
+ * Assina SÓ a fatia deste `tool_use_id`: `subagentLive[id]` mantém a identidade quando outro
+ * sub-agente recebe um passo, então dois `Task` em paralelo não re-renderizam um ao outro — e
+ * nenhum deles re-renderiza a transcrição. A cauda é limitada na loja (`SUBAGENT_TAIL`); o
+ * registro completo fica no disco e abre na aba somente leitura quando termina.
+ */
+function SubagentLive({ id }: { id: string }) {
+  const vivo = useChat((s) => s.subagentLive[id]);
+  if (!vivo) return null;
+  return (
+    <motion.div
+      variants={collapseVariants}
+      initial="initial"
+      animate="animate"
+      className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-md border border-acc-line bg-acc-softer px-2.5 py-2"
+    >
+      <div className="flex items-center gap-2 text-xs">
+        <Loader2 size={12} className="shrink-0 animate-spin text-acc-text" />
+        <span className="font-semibold text-fg">{vivo.running ? `Rodando ${vivo.running}…` : "Trabalhando…"}</span>
+        <span className="flex-1" />
+        {vivo.failed && (
+          <Badge tone="danger" icon={CircleX}>
+            erro
+          </Badge>
+        )}
+        <span className="tabular text-muted">{vivo.count} passo(s)</span>
+      </div>
+      {/* `AnimatePresence` não entra aqui de propósito: a cauda muda a cada passo e animar a
+          saída de uma lista que rola sozinha só produziria tremedeira. */}
+      <ol className="flex min-w-0 flex-col gap-0.5">
+        {vivo.steps.map((p, i) => {
+          const Icone = p.kind === "tool" ? toolIcon(p.name ?? "") : p.kind === "tool_result" ? (p.is_error ? CircleX : CircleCheck) : MessageSquare;
+          return (
+            <li key={`${i}-${p.text.slice(0, 12)}`} className="flex min-w-0 items-baseline gap-1.5 text-xs">
+              <Icone size={11} className={cn("shrink-0 translate-y-0.5", p.is_error ? "text-danger-text" : "text-muted")} />
+              {p.name && <span className="shrink-0 font-mono text-fg-2">{toolLabel(p.name)}</span>}
+              <span className="ellipsis min-w-0 flex-1 text-muted" title={p.text}>
+                {p.text}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </motion.div>
+  );
+}
+
+/** Selo compacto no resumo do cartão: contador + pulso, visível com o cartão fechado. */
+function SubagenteEmAndamento({ id }: { id: string }) {
+  const vivo = useChat((s) => s.subagentLive[id]);
+  if (!vivo) return null;
+  return (
+    <Tooltip content={vivo.running ? `Sub-agente rodando ${vivo.running}` : "Sub-agente trabalhando"}>
+      <Badge tone={vivo.failed ? "warn" : "acc"}>
+        <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" />
+        <span className="tabular">{vivo.count}</span>
+      </Badge>
+    </Tooltip>
+  );
+}
+
+/* =============================================================================================
    Card de ferramenta
    ============================================================================================= */
 
-function ToolCard({ item }: { item: Extract<Item, { kind: "tool" }> }) {
+function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; readOnly?: boolean }) {
   const { id, name, summary, input_html, result, ts } = item;
   const busy = useChat((s) => s.busy);
   /**
@@ -322,6 +428,8 @@ function ToolCard({ item }: { item: Extract<Item, { kind: "tool" }> }) {
    */
   const subagents = useChat((s) => s.subagents);
   const meus = useMemo(() => subagents.filter((x) => x.tool_use_id === id), [subagents, id]);
+  /** Só um booleano: o detalhe fica dentro de `<SubagentLive>`, que re-renderiza sozinho. */
+  const temSubagenteVivo = useChat((s) => !!s.subagentLive[id]);
 
   const estado = !result ? "pendente" : result.is_error ? "erro" : "ok";
   const temDiff = input_html.includes('class="diff"');
@@ -347,6 +455,8 @@ function ToolCard({ item }: { item: Extract<Item, { kind: "tool" }> }) {
           <span className="ellipsis min-w-0 flex-1 font-mono text-xs text-muted" title={summary}>
             {summary}
           </span>
+          {/* Legível de relance com o cartão fechado: dá para ver que o sub-agente está vivo. */}
+          {temSubagenteVivo && !result && <SubagenteEmAndamento id={id} />}
           <Tooltip content={fullTime(ts)}>
             <span className="flex w-4 shrink-0 justify-center">
               {estado === "ok" ? (
@@ -366,8 +476,9 @@ function ToolCard({ item }: { item: Extract<Item, { kind: "tool" }> }) {
       <div className="flex flex-col gap-1.5 px-2.5 pt-0.5 pb-2">
         {/* HTML do backend: comando realçado, diff da edição, lista de tarefas. Já sanitizado. */}
         {input_html && <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />}
+        {temSubagenteVivo && !result && <SubagentLive id={id} />}
         {meus.length > 0 && <SubagentLinks lista={meus} />}
-        {result && <ToolOutput r={result} />}
+        {result && <ToolOutput r={result} toolUseId={id} readOnly={readOnly} />}
         {!result && !input_html && <div className="text-xs text-muted">preparando…</div>}
       </div>
     </Disclosure>
@@ -396,7 +507,7 @@ export const ItemView = memo(function ItemView({ item, entryKey, readOnly }: { i
             className="prose max-w-[85%] min-w-0 rounded-lg rounded-br-xs border border-acc-line bg-acc-soft px-3.5 py-2"
             dangerouslySetInnerHTML={{ __html: item.html }}
           />
-          {!readOnly && <MessageImages entryKey={entryKey} uuid={item.uuid} quantas={item.images} />}
+          {!readOnly && <MessageImages entryKey={entryKey} origem={{ uuid: item.uuid }} quantas={item.images} />}
           {readOnly && item.images > 0 && (
             <Badge tone="neutral" icon={ImageIcon}>
               {item.images} imagem(ns)
@@ -417,7 +528,7 @@ export const ItemView = memo(function ItemView({ item, entryKey, readOnly }: { i
       return <ThinkingItem item={item} />;
 
     case "tool":
-      return <ToolCard item={item} />;
+      return <ToolCard item={item} readOnly={readOnly} />;
 
     case "system":
       return <SystemItem item={item} />;

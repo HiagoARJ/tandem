@@ -14,7 +14,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ClipboardList, ImagePlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X } from "lucide-react";
+import { ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
@@ -290,16 +290,27 @@ export function Composer() {
   );
 
   /* ---- enviar ----------------------------------------------------------------------------- */
-  const enviar = useCallback(() => {
-    if (!texto.trim() && imagens.length === 0) return;
-    const t = texto;
-    const imgs = imagens;
-    setTexto("");
-    setImagens([]);
-    setMenu(null);
-    requestAnimationFrame(autosize);
-    acoes.submit(t, imgs);
-  }, [texto, imagens, autosize, acoes]);
+  /**
+   * Limpa a caixa e entrega a mensagem. `agora = true` manda na hora (é o que o `Enter` faz,
+   * mesmo com turno em andamento — quem decide se atende já ou termina o que está fazendo é o
+   * próprio Claude); `agora = false` guarda para o fim do turno.
+   */
+  const despachar = useCallback(
+    (agora: boolean) => {
+      if (!texto.trim() && imagens.length === 0) return;
+      const t = texto;
+      const imgs = imagens;
+      setTexto("");
+      setImagens([]);
+      setMenu(null);
+      requestAnimationFrame(autosize);
+      if (agora) acoes.submit(t, imgs);
+      else acoes.enqueue(t, imgs);
+    },
+    [texto, imagens, autosize, acoes],
+  );
+
+  const enviar = useCallback(() => despachar(true), [despachar]);
 
   const trocarModo = useCallback(
     (m: string) => {
@@ -526,7 +537,7 @@ export function Composer() {
           data-composer
           rows={1}
           value={texto}
-          placeholder={busy ? "Escreva a próxima mensagem (vai para a fila)…" : "Mensagem para o Claude. / para comandos, @ para arquivos, cole imagens."}
+          placeholder="Mensagem para o Claude. / para comandos, @ para arquivos, cole imagens."
           onChange={(e) => {
             setTexto(e.target.value);
             atualizarMenu();
@@ -571,8 +582,19 @@ export function Composer() {
               </motion.div>
             )}
           </AnimatePresence>
-          <Button variant="primary" size="sm" icon={busy || starting ? undefined : Send} disabled={vazio} onClick={enviar}>
-            {busy || starting ? "Pôr na fila" : "Enviar"}
+          {/* Enfileirar virou ação EXPLÍCITA e secundária: o `Enter` manda na hora. Só aparece
+              quando há turno em andamento, que é quando a escolha existe. */}
+          <AnimatePresence initial={false}>
+            {(busy || starting) && (
+              <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={snappy}>
+                <Tooltip content={"Pôr na fila\nGuarda a mensagem e manda sozinho quando este turno acabar."}>
+                  <IconButton icon={ListPlus} label="Pôr na fila" tone="outline" size={32} disabled={vazio} onClick={() => despachar(false)} />
+                </Tooltip>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <Button variant="primary" size="sm" icon={Send} disabled={vazio} onClick={enviar}>
+            Enviar
           </Button>
         </div>
       </div>

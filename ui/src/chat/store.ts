@@ -26,7 +26,8 @@ import { errMsg } from "../lib/tauri";
 import { useApp } from "../stores/app";
 import type { Item, SessionRef, SubagentInfo } from "../lib/types";
 import { chatApi, ensureSyntaxCss, subscribe, unsubscribe } from "./api";
-import type { ChatEvent, CommandView, Entry, ExitInfo, ImageAtt, LiveBlock, ModelView, Outgoing, PermissionView, RateInfo, ResultView } from "./types";
+import { SUBAGENT_TAIL } from "./types";
+import type { ChatEvent, CommandView, Entry, ExitInfo, ImageAtt, LiveBlock, ModelView, Outgoing, PermissionView, RateInfo, ResultView, SubagentLive } from "./types";
 
 /** Linhas de stderr guardadas para o aviso de processo encerrado. */
 const STDERR_KEEP = 60;
@@ -48,6 +49,14 @@ export interface ChatState {
   readonly project: string;
 
   entries: Entry[];
+  /**
+   * Mensagens mandadas NO MEIO de um turno, ainda não escoadas para a transcrição.
+   *
+   * Ficam separadas porque são desenhadas depois do bloco em streaming: quem manda enquanto o
+   * Claude escreve espera ver a própria mensagem **abaixo** do que já está na tela. No fim do
+   * turno elas entram na transcrição, atrás da resposta — a mesma ordem que vai para o disco.
+   */
+  pendentes: Entry[];
   /** Bloco em streaming (texto ou raciocínio). `null` entre blocos. */
   live: LiveBlock | null;
   thinkingTokens: number;
@@ -61,6 +70,13 @@ export interface ChatState {
   sessionId: string | null;
   sessionPath: string | null;
   subagents: SubagentInfo[];
+  /**
+   * Sub-agentes trabalhando AGORA, por `tool_use_id` da chamada `Task`.
+   *
+   * Por id, nunca global: `Task` em paralelo é comum. Some quando o `tool_result` do `Task`
+   * chega — daí em diante o cartão mostra o resultado e o botão da transcrição completa.
+   */
+  subagentLive: Record<string, SubagentLive>;
   title: string;
   /** Modelo PEDIDO (`""` = padrão da conta). */
   model: string;
@@ -90,7 +106,10 @@ export interface ChatState {
 
   // ---- ações ----
   onEvent: (ev: ChatEvent) => void;
+  /** Manda agora, mesmo com turno em andamento (é o que o `Enter` faz). */
   submit: (text: string, images: ImageAtt[]) => void;
+  /** Guarda para mandar quando o turno atual acabar (só por clique explícito). */
+  enqueue: (text: string, images: ImageAtt[]) => void;
   interrupt: () => void;
   changeMode: (m: string) => void;
   changeModel: (v: string) => void;
@@ -154,8 +173,6 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       });
     };
 
-    const remover = (key: string) => set((s) => ({ entries: s.entries.filter((e) => e.key !== key) }));
-
     /** Aviso do próprio app na transcrição (erro de envio, retentativa da API...). */
     const aviso = (level: string, text: string) => {
       upsert(`notice-${novoId()}`, { kind: "system", ts: nowIso(), level, html: `<pre class="plain">${text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!)}</pre>` });
@@ -168,9 +185,41 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       useApp.getState().retitle(tab, { kind: "chat", target: { account, project, session: { id: sessionId, path: sessionPath, title } } });
     };
 
+    /**
+     * Subida do processo em curso, se houver.
+     *
+     * Desde que o `Enter` passou a mandar na hora, dois envios seguidos chamam
+     * `garantirProcesso` quase juntos. Sem esta memória os dois veriam `started === false` e
+     * subiriam DOIS processos — e o `chat_start` do backend derruba o anterior quando recebe o
+     * segundo, matando o turno que já estava andando.
+     */
+    let subindo: Promise<void> | null = null;
+
+    /**
+     * Serializa a ESCRITA no stdin do CLI.
+     *
+     * Com duas mensagens no ar ao mesmo tempo, duas chamadas de `chat_send` correm em paralelo
+     * e a ordem em que o `claude.exe` recebe as linhas deixa de ser a ordem em que o usuário
+     * digitou. Aqui cada envio espera o anterior terminar (dando certo ou errado).
+     */
+    let cauda: Promise<unknown> = Promise.resolve();
+    const emSerie = <T,>(f: () => Promise<T>): Promise<T> => {
+      const p = cauda.then(f, f);
+      cauda = p.catch(() => undefined);
+      return p;
+    };
+
     /** Garante o processo do Claude (primeiro envio, ou reinício). */
-    const garantirProcesso = async (): Promise<void> => {
-      if (get().started) return;
+    const garantirProcesso = (): Promise<void> => {
+      if (get().started) return Promise.resolve();
+      if (subindo) return subindo;
+      subindo = subirProcesso().finally(() => {
+        subindo = null;
+      });
+      return subindo;
+    };
+
+    const subirProcesso = async (): Promise<void> => {
       set({ starting: true });
       const vazio = (s: string) => (s ? s : null);
       const { model, mode, effort, sessionId, title } = get();
@@ -205,8 +254,31 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       }
     };
 
-    /** Manda agora (já passou pela fila). */
-    const enviarAgora = async (text: string, images: ImageAtt[]) => {
+    /** Insere/substitui na CAUDA (mensagens mandadas no meio de um turno). */
+    const upsertPendente = (key: string, item: Item) => {
+      set((s) => {
+        const i = s.pendentes.findIndex((e) => e.key === key);
+        if (i < 0) return { pendentes: [...s.pendentes, { key, item }] };
+        const v = s.pendentes.slice();
+        v[i] = { key, item };
+        return { pendentes: v };
+      });
+    };
+
+    /** Passa a cauda para a transcrição, no fim do turno. */
+    const escoarPendentes = () => {
+      set((s) => (s.pendentes.length ? { entries: [...s.entries, ...s.pendentes], pendentes: [] } : s));
+    };
+
+    /**
+     * Manda a mensagem AGORA, mesmo com um turno em andamento.
+     *
+     * O protocolo aceita: `send_user` só escreve uma linha no stdin do `claude.exe`, e quem
+     * decide se atende na hora ou termina o que está fazendo é o próprio Claude — é o
+     * comportamento do Claude Code, e foi o que o usuário pediu. A fila continua existindo, mas
+     * só por clique explícito ([`enqueue`]).
+     */
+    const enviarAgora = (text: string, images: ImageAtt[]) => {
       // Mostra a mensagem na hora; o HTML definitivo vem do backend logo depois.
       const key = `local-${novoId()}`;
       const provisorio: Item = {
@@ -216,29 +288,55 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
         html: `<p style="white-space:pre-wrap">${text.trim().replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!)}</p>`,
         images: images.length,
       };
-      upsert(key, provisorio);
+      /**
+       * Mandou no meio do turno: a mensagem vai para a CAUDA, que é desenhada DEPOIS do bloco
+       * em streaming. Pô-la direto na transcrição a deixaria acima de um texto que o Claude
+       * começou a escrever antes dela — e, pior, numa ordem diferente da que vai para o disco.
+       * No fim do turno a cauda escoa para a transcrição, já depois da resposta.
+       */
+      const naCauda = get().busy;
+      /**
+       * Põe o item onde ele JÁ ESTIVER, porque a cauda pode escoar entre a mensagem provisória
+       * e a versão renderizada que volta do backend. Sem esta checagem, a segunda chamada
+       * criaria uma cópia na cauda de uma mensagem que já tinha ido para a transcrição.
+       */
+      const por = (item: Item) => {
+        const st = get();
+        if (st.pendentes.some((e) => e.key === key)) return upsertPendente(key, item);
+        if (st.entries.some((e) => e.key === key)) return upsert(key, item);
+        return naCauda ? upsertPendente(key, item) : upsert(key, item);
+      };
+      const tirar = () =>
+        set((st) => ({ entries: st.entries.filter((e) => e.key !== key), pendentes: st.pendentes.filter((e) => e.key !== key) }));
+
+      por(provisorio);
       if (images.length) set((s) => ({ sentImages: { ...s.sentImages, [key]: images } }));
       marcarOcupado(true);
       if (get().title === "Nova conversa" && text.trim()) {
         set({ title: text.trim().split(/\s+/).join(" ").slice(0, 80) });
       }
-      try {
-        await garantirProcesso();
-      } catch (e) {
-        // Os dois sentidos do contrato: liga ao enviar, DESLIGA no erro.
-        marcarOcupado(false);
-        remover(key);
-        falhar("Não foi possível iniciar o Claude", e);
-        aviso("error", `Não foi possível iniciar o Claude: ${errMsg(e)}`);
-        return;
-      }
-      try {
-        upsert(key, await chatApi.send(tabKey, text, images));
-      } catch (e) {
-        marcarOcupado(false);
-        remover(key);
-        falhar("Envio", e);
-      }
+
+      return emSerie(async () => {
+        try {
+          await garantirProcesso();
+        } catch (e) {
+          // Os dois sentidos do contrato: liga ao enviar, DESLIGA no erro.
+          marcarOcupado(false);
+          tirar();
+          falhar("Não foi possível iniciar o Claude", e);
+          aviso("error", `Não foi possível iniciar o Claude: ${errMsg(e)}`);
+          return;
+        }
+        try {
+          por(await chatApi.send(tabKey, text, images));
+        } catch (e) {
+          // Só desliga o "ocupado" quando não havia turno rodando: se havia, ele continua, e
+          // quem desliga é o `result` dele.
+          if (!naCauda) marcarOcupado(false);
+          tirar();
+          falhar("Envio", e);
+        }
+      });
     };
 
     /** Próxima da fila, depois do fim do turno. */
@@ -267,6 +365,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       project,
 
       entries: [],
+      pendentes: [],
       live: null,
       thinkingTokens: 0,
       perms: [],
@@ -277,6 +376,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       sessionId: session?.id ?? null,
       sessionPath: session?.path ?? null,
       subagents: [],
+      subagentLive: {},
       title: session?.title ?? "Nova conversa",
       model: "",
       actualModel: null,
@@ -360,9 +460,54 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
             break;
           case "item": {
             const { key, item } = ev.data;
+            /**
+             * Chegou coisa nova do Claude: o que o usuário mandou no meio do turno já aconteceu
+             * ANTES disto, então escoa a cauda primeiro e o item novo cai atrás dela. É o que
+             * mantém a ordem da tela igual à ordem que o CLI grava no `.jsonl` — sem isto, as
+             * mensagens do meio do turno só entravam no fim e apareciam depois das respostas
+             * que elas mesmas provocaram.
+             */
+            escoarPendentes();
             // O item final (renderizado) substitui o bloco em streaming.
             if (item.kind === "assistant" || item.kind === "thinking") set({ live: null, thinkingTokens: 0 });
             upsert(key, item);
+            // O `Task` terminou: apaga o "trabalhando" e relê a lista do disco, para o botão de
+            // abrir a transcrição do sub-agente aparecer sem o usuário recarregar a conversa.
+            if (item.kind === "tool" && item.result && get().subagentLive[item.id]) {
+              set((s) => {
+                const r = { ...s.subagentLive };
+                delete r[item.id];
+                return { subagentLive: r };
+              });
+              get().loadSubagents();
+            }
+            break;
+          }
+
+          /**
+           * Sub-agente deu sinal de vida.
+           *
+           * Só o id tocado troca de identidade dentro de `subagentLive`, então os OUTROS
+           * cartões `Task` não re-renderizam: `useChat(s => s.subagentLive[id])` continua
+           * devolvendo o mesmo objeto para eles. É o que mantém barato o caminho quente.
+           */
+          case "subagent": {
+            const d = ev.data;
+            set((s) => {
+              const atual = s.subagentLive[d.parent] ?? { steps: [], count: 0, running: null, failed: false };
+              const passo = { kind: d.kind, name: d.name, text: d.text, is_error: d.is_error };
+              return {
+                subagentLive: {
+                  ...s.subagentLive,
+                  [d.parent]: {
+                    steps: [...atual.steps, passo].slice(-SUBAGENT_TAIL),
+                    count: atual.count + 1,
+                    running: d.kind === "tool" ? d.name : d.kind === "tool_result" ? null : atual.running,
+                    failed: atual.failed || d.is_error,
+                  },
+                },
+              };
+            });
             break;
           }
           case "permission":
@@ -374,6 +519,8 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
           case "result":
             marcarOcupado(false);
             set({ status: null, live: null, thinkingTokens: 0, lastResult: ev.data });
+            // A cauda entra na transcrição ATRÁS da resposta — a mesma ordem do disco.
+            escoarPendentes();
             // O CLI pode ter criado sub-agentes neste turno.
             get().loadSubagents();
             desenfileirar();
@@ -391,8 +538,12 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
             break;
           case "exited": {
             marcarOcupado(false);
+            // O processo morreu: a cauda não vai mais ser respondida, mas é mensagem do
+            // usuário e não pode sumir da tela. E nenhum sub-agente sobreviveu ao processo.
+            escoarPendentes();
             const { stderr } = get();
             set({
+              subagentLive: {},
               started: false,
               status: null,
               live: null,
@@ -408,13 +559,10 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
          Ações do usuário
          --------------------------------------------------------------------------------------- */
       submit: (text, images) => {
-        // Turno em andamento (ou processo subindo): entra na fila em vez de atropelar.
-        if (get().busy || get().starting) {
-          set((s) => ({ queue: [...s.queue, { id: novoId(), text, images }] }));
-          return;
-        }
         void enviarAgora(text, images);
       },
+
+      enqueue: (text, images) => set((s) => ({ queue: [...s.queue, { id: novoId(), text, images }] })),
 
       interrupt: () => {
         if (!get().started) return;

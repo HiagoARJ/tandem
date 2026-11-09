@@ -88,6 +88,11 @@ export type ChatEvent =
   | { kind: "permission_cancelled"; data: { request_id: string } }
   | { kind: "result"; data: ResultView }
   | { kind: "rate_limit"; data: { status: string; limit_type: string | null; resets_at: number | null; utilization: number | null } }
+  /**
+   * Sinal de vida de um sub-agente (`Task`) em andamento, por `parent` = `tool_use_id` da
+   * chamada. Vem sem deltas de propósito: só linha finalizada (ver `commands/chat.rs`).
+   */
+  | { kind: "subagent"; data: { parent: string; kind: string; name: string | null; text: string; is_error: boolean } }
   /** Aviso curto (`level`: info | warning | error). */
   | { kind: "notice"; data: { level: string; text: string } }
   | { kind: "stderr"; data: { line: string } }
@@ -191,6 +196,34 @@ export interface Entry {
   key: string;
   item: Item;
 }
+
+/** Uma linha do que um sub-agente fez, para a cauda ao vivo do cartão `Task`. */
+export interface SubagentStep {
+  /** `text` | `tool` | `tool_result`. */
+  kind: string;
+  name: string | null;
+  text: string;
+  is_error: boolean;
+}
+
+/**
+ * Estado ao vivo de UM sub-agente, por `tool_use_id`.
+ *
+ * `steps` é uma CAUDA limitada ([`SUBAGENT_TAIL`]): a transcrição completa já está no disco e
+ * tem aba própria, então guardar tudo aqui seria pagar memória por dado duplicado.
+ */
+export interface SubagentLive {
+  steps: SubagentStep[];
+  /** Quantas linhas chegaram no total (a cauda esconde as antigas, o contador não). */
+  count: number;
+  /** Ferramenta que está rodando agora (última `tool` sem `tool_result` depois dela). */
+  running: string | null;
+  /** Já houve algum resultado de erro. */
+  failed: boolean;
+}
+
+/** Quantas linhas do sub-agente ficam na memória por cartão. */
+export const SUBAGENT_TAIL = 12;
 
 /** Processo que terminou. */
 export interface ExitInfo {

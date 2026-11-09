@@ -28,7 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { cn } from "../lib/cn";
 import { listen, events } from "../lib/tauri";
 import { touches, type SessionRef, type SessionsChanged } from "../lib/types";
-import { pop, viewVariants } from "../lib/motion";
+import { pop, rowVariants, slide, viewVariants } from "../lib/motion";
 import { useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
 import { Button, IconButton } from "../components/Button";
@@ -40,7 +40,7 @@ import { thinkingIcon } from "./icons";
 import { ImageViewerProvider } from "./ImageViewer";
 import { PermissionPanel } from "./Permission";
 import { createChat, type ChatStore } from "./store";
-import { TranscriptList } from "./Transcript";
+import { ItemView, TranscriptList } from "./Transcript";
 import { esc, fmtTokens, modeLabel, type LiveBlock } from "./types";
 import "./chat.css";
 
@@ -165,6 +165,7 @@ function Corpo({ tab, account, project }: { tab: number; account: string; projec
           {/* Cauda: o que está acontecendo AGORA (bloco em streaming e decisões pendentes). */}
           <div className="mx-auto flex w-full max-w-[880px] flex-col gap-2.5 px-6 pt-2.5">
             <BlocoAoVivo />
+            <Pendentes />
             <PermissionPanel />
           </div>
         </div>
@@ -510,6 +511,27 @@ function BlocoAoVivo() {
 }
 
 /**
+ * Mensagens mandadas NO MEIO de um turno.
+ *
+ * Ficam aqui, depois do bloco em streaming, e não na transcrição: quem aperta `Enter` enquanto
+ * o Claude escreve espera ver a própria mensagem ABAIXO do que já está na tela. No fim do turno
+ * a loja escoa esta lista para a transcrição, já atrás da resposta — que é a ordem do disco.
+ */
+function Pendentes() {
+  const pendentes = useChat((s) => s.pendentes);
+  if (!pendentes.length) return null;
+  return (
+    <AnimatePresence initial={false}>
+      {pendentes.map((e) => (
+        <motion.div key={e.key} variants={rowVariants} initial="initial" animate="animate" exit="exit" transition={slide} className="min-w-0">
+          <ItemView item={e.item} entryKey={e.key} />
+        </motion.div>
+      ))}
+    </AnimatePresence>
+  );
+}
+
+/**
  * Auto-scroll: acompanha o fim da conversa enquanto o usuário não rolar para cima.
  *
  * Componente separado e que NÃO RENDERIZA NADA de propósito: ele re-renderiza a cada token
@@ -523,12 +545,13 @@ function AutoScroll({ onTick }: { onTick: () => void }) {
     return e ? `${e.key}:${e.item.kind === "tool" ? (e.item.result?.html.length ?? -1) : 0}` : "";
   });
   const tamanhoAoVivo = useChat((s) => s.live?.raw.length ?? -1);
-  const pendentes = useChat((s) => s.perms.length);
+  const pedidos = useChat((s) => s.perms.length);
+  const naCauda = useChat((s) => s.pendentes.length);
   const busy = useChat((s) => s.busy);
 
   useEffect(() => {
     onTick();
-  }, [quantos, ultimo, tamanhoAoVivo, pendentes, busy, onTick]);
+  }, [quantos, ultimo, tamanhoAoVivo, pedidos, naCauda, busy, onTick]);
 
   return null;
 }

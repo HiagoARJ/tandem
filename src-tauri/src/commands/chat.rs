@@ -262,6 +262,25 @@ pub enum ChatEvent {
         resets_at: Option<i64>,
         utilization: Option<f64>,
     },
+    /// Sinal de vida de um sub-agente (`Task`) em andamento.
+    ///
+    /// A transcrição completa do sub-agente é gravada no disco pelo CLI e já tem aba própria
+    /// (`list_subagents` + a aba somente leitura). Isto aqui existe só para o cartão `Task` não
+    /// ficar parado enquanto ele trabalha, então vai de propósito **sem os deltas**: um
+    /// sub-agente escreve milhares de deltas por turno, e repassá-los seria inundar a UI com
+    /// tráfego que ninguém lê. Só linha FINALIZADA (um texto, uma ferramenta, um resultado).
+    Subagent {
+        /// `tool_use_id` da chamada `Task` que criou o sub-agente.
+        parent: String,
+        /// `text` | `tool` | `tool_result`.
+        kind: String,
+        /// Nome da ferramenta, quando `kind == "tool"`.
+        name: Option<String>,
+        /// Resumo de uma linha.
+        text: String,
+        /// O resultado da ferramenta foi erro.
+        is_error: bool,
+    },
     /// Aviso curto (`level`: info | warning | error).
     Notice {
         level: String,
@@ -708,6 +727,62 @@ impl<R: Runtime> Pump<R> {
         }
     }
 
+    /// Uma linha do assistente vinda de um sub-agente: texto escrito ou ferramenta chamada.
+    fn subagent_assistant(&self, v: &Value) {
+        let Some(parent) = s(v, "parent_tool_use_id").map(String::from) else { return };
+        for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+            match s(b, "type") {
+                Some("text") => {
+                    let t = s(b, "text").unwrap_or("").trim();
+                    if !t.is_empty() {
+                        self.emit(ChatEvent::Subagent {
+                            parent: parent.clone(),
+                            kind: "text".into(),
+                            name: None,
+                            text: relay_core::sessions::truncate(t, 160),
+                            is_error: false,
+                        });
+                    }
+                }
+                Some("tool_use") | Some("server_tool_use") => {
+                    let name = s(b, "name").unwrap_or("?").to_string();
+                    let input = b.get("input").cloned().unwrap_or(Value::Null);
+                    let resumo = transcript::tool_summary(&name, &input);
+                    self.emit(ChatEvent::Subagent {
+                        parent: parent.clone(),
+                        kind: "tool".into(),
+                        name: Some(name),
+                        text: relay_core::sessions::truncate(&resumo, 120),
+                        is_error: false,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// O resultado de uma ferramenta do sub-agente (só o suficiente para saber que andou).
+    fn subagent_tool_result(&self, v: &Value) {
+        let Some(parent) = s(v, "parent_tool_use_id").map(String::from) else { return };
+        for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+            if s(b, "type") != Some("tool_result") {
+                continue;
+            }
+            let texto = match b.get("content") {
+                Some(Value::String(t)) => t.clone(),
+                Some(Value::Array(blocks)) => blocks.iter().filter_map(|x| s(x, "text")).collect::<Vec<_>>().join(" "),
+                _ => String::new(),
+            };
+            self.emit(ChatEvent::Subagent {
+                parent: parent.clone(),
+                kind: "tool_result".into(),
+                name: None,
+                text: relay_core::sessions::truncate(texto.trim(), 120),
+                is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+            });
+        }
+    }
+
     fn result(&mut self, r: ResultInfo) {
         self.block = None;
         self.tools.clear();
@@ -750,6 +825,9 @@ impl<R: Runtime> Pump<R> {
             EngineEvent::Assistant(v) if !is_sidechain(&v) => self.assistant(v),
             EngineEvent::ToolResult(v) if !is_sidechain(&v) => self.tool_result(v),
             EngineEvent::User(v) if !is_sidechain(&v) => self.user(v),
+            // Sub-agente: o que sobrou do `is_sidechain` vira sinal de vida do cartão `Task`.
+            EngineEvent::Assistant(v) => self.subagent_assistant(&v),
+            EngineEvent::ToolResult(v) => self.subagent_tool_result(&v),
             EngineEvent::PermissionRequest(req) => {
                 let view = permission_view(&req);
                 let detail = match view.kind.as_str() {
@@ -1197,37 +1275,134 @@ pub struct ImageData {
     pub data: String,
 }
 
-/// Imagens (base64) de uma mensagem do histórico, pelo `uuid` da linha do `.jsonl`.
+/// Teto para imagem lida do disco (anexo por referência de caminho).
+const MAX_IMAGE_FILE: u64 = 12 * 1024 * 1024;
+
+/// `media_type` pela extensão. `None` = não é imagem que a gente aceite.
+fn image_media_type(p: &Path) -> Option<&'static str> {
+    match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Lê uma imagem do disco e devolve em base64.
+///
+/// O caminho **não** vem do JavaScript — sai da anotação `[Image: source: …]` gravada pelo
+/// próprio CLI na linha do `.jsonl` (ver `transcript::image_ref_paths`). Aceitar caminho da UI
+/// aqui seria uma porta para ler qualquer arquivo do disco, que é justamente o que o
+/// `checked_session_path` existe para impedir. Mesmo vindo do transcript, validamos extensão e
+/// tamanho: o `.jsonl` é um arquivo em disco, e arquivo em disco é entrada externa.
+fn read_image_file(caminho: &str) -> Option<ImageData> {
+    let p = Path::new(caminho);
+    let media_type = image_media_type(p)?;
+    let meta = std::fs::metadata(p).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_IMAGE_FILE {
+        return None;
+    }
+    let bytes = std::fs::read(p).ok()?;
+    Some(ImageData { media_type: media_type.to_string(), data: b64_encode(&bytes) })
+}
+
+/// Blocos `image` de uma lista de conteúdo, em ordem.
+fn images_in_content(content: Option<&Value>) -> Vec<ImageData> {
+    let mut out = vec![];
+    for b in content.and_then(Value::as_array).into_iter().flatten() {
+        if s(b, "type") != Some("image") {
+            continue;
+        }
+        // `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`
+        let src = b.get("source");
+        let (Some(mt), Some(d)) = (src.and_then(|x| s(x, "media_type")), src.and_then(|x| s(x, "data"))) else { continue };
+        out.push(ImageData { media_type: mt.to_string(), data: d.to_string() });
+    }
+    out
+}
+
+/// Imagens (base64) de uma mensagem do histórico.
 ///
 /// Existe porque o markdown que vai para a UI é sanitizado e **nunca** contém `<img>`
-/// (`render.rs`), e `Item::User` só carrega a CONTAGEM de imagens. O visualizador precisa dos
+/// (`render.rs`), e a transcrição só carrega a CONTAGEM de imagens. O visualizador precisa dos
 /// pixels, e eles vêm por aqui **sob demanda**: uma conversa com dezenas de capturas de tela tem
 /// megabytes de base64, e mandar tudo junto com a transcrição deixaria a abertura lenta para
 /// todo mundo — inclusive para quem nunca vai clicar numa imagem.
+///
+/// Três formas, porque o CLI grava as três:
+/// 1. `uuid` + bloco `image` no topo do `content` — anexo normal de uma mensagem;
+/// 2. `uuid` + anotação `[Image: source: <caminho>]` no texto — o anexo está no DISCO e o
+///    `.jsonl` só aponta. O caminho é extraído aqui, nunca recebido do JS;
+/// 3. `tool_use_id` — a imagem está ANINHADA no `tool_result` (um `Read` de `.png`), e aí ela
+///    pertence ao cartão da ferramenta, não a uma mensagem.
+///
+/// Arquivo que sumiu é pulado em silêncio: uma imagem a menos não pode derrubar a transcrição.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn chat_message_images<R: Runtime>(app: AppHandle<R>, path: String, uuid: String) -> CmdResult<Vec<ImageData>> {
+pub async fn chat_message_images<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    uuid: Option<String>,
+    tool_use_id: Option<String>,
+) -> CmdResult<Vec<ImageData>> {
     blocking(move || {
         let cfg = state::config(&app);
         let p = checked_session_path(&cfg, &path)?;
-        if uuid.trim().is_empty() {
-            anyhow::bail!("mensagem sem uuid: não dá para achar as imagens dela");
+        let uuid = uuid.filter(|u| !u.trim().is_empty());
+        let tool_use_id = tool_use_id.filter(|t| !t.trim().is_empty());
+        if uuid.is_none() && tool_use_id.is_none() {
+            anyhow::bail!("sem uuid nem tool_use_id: não dá para achar as imagens");
         }
         let lines = relay_core::sessions::load_transcript(&p)?;
         let mut out = vec![];
-        for v in lines.iter().filter(|v| s(v, "uuid") == Some(uuid.as_str())) {
-            for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
-                if s(b, "type") != Some("image") {
-                    continue;
+
+        // (3) Resultado de ferramenta: acha a linha que traz este `tool_use_id`.
+        if let Some(id) = tool_use_id.as_deref() {
+            for v in &lines {
+                for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+                    if s(b, "type") == Some("tool_result") && s(b, "tool_use_id") == Some(id) {
+                        out.extend(images_in_content(b.get("content")));
+                    }
                 }
-                // `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`
-                let src = b.get("source");
-                let (Some(mt), Some(d)) = (src.and_then(|x| s(x, "media_type")), src.and_then(|x| s(x, "data"))) else { continue };
-                out.push(ImageData { media_type: mt.to_string(), data: d.to_string() });
+            }
+            return Ok(out);
+        }
+
+        // (1) e (2): a linha da mensagem, pelo uuid — e só linha de USUÁRIO. Anexo nunca está
+        // numa resposta do assistente, e a anotação `[Image: source: …]` pode aparecer no texto
+        // dele (o modelo cita, ou foi induzido a escrever uma). Sem este filtro, pedir o uuid de
+        // uma resposta faria o backend ler o caminho que o modelo escreveu.
+        let Some(uuid) = uuid else { return Ok(out) };
+        for v in lines.iter().filter(|v| s(v, "uuid") == Some(uuid.as_str()) && s(v, "type") == Some("user")) {
+            let content = v.pointer("/message/content");
+            out.extend(images_in_content(content));
+            // A ordem bate com a contagem de `transcript.rs`: blocos `image` primeiro, depois
+            // as anotações de caminho.
+            for b in content.and_then(Value::as_array).into_iter().flatten().filter(|b| s(b, "type") == Some("text")) {
+                for caminho in transcript::image_ref_paths(s(b, "text").unwrap_or("")) {
+                    if let Some(img) = read_image_file(&caminho) {
+                        out.push(img);
+                    }
+                }
             }
         }
         Ok(out)
     })
     .await
+}
+
+/// Codifica bytes em base64 padrão (com `=` no fim). Par do [`b64_decode`].
+fn b64_encode(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for p in bytes.chunks(3) {
+        let n = ((p[0] as u32) << 16) | ((*p.get(1).unwrap_or(&0) as u32) << 8) | *p.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if p.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if p.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
 }
 
 /// Decodifica base64 padrão (tolera quebras de linha e falta de `=`).
@@ -1405,6 +1580,27 @@ mod tests {
         // Quebras de linha no meio do base64 (como o `.jsonl` às vezes traz) não quebram.
         assert_eq!(b64_decode("b2\n k=").unwrap(), b"oi");
         assert!(b64_decode("não é base64").is_err());
+    }
+
+    #[test]
+    fn base64_encode_round_trips() {
+        for amostra in [&b""[..], b"o", b"oi", b"oi!", b"\x89PNG\r\n\x1a\n\x00\x01\xff"] {
+            let texto = b64_encode(amostra);
+            assert_eq!(b64_decode(&texto).unwrap(), amostra, "falhou em {amostra:?} -> {texto}");
+            assert_eq!(texto.len() % 4, 0, "base64 tem de sair em blocos de 4: {texto}");
+        }
+        assert_eq!(b64_encode(b"oi"), "b2k=");
+    }
+
+    #[test]
+    fn only_known_image_extensions_are_read() {
+        assert_eq!(image_media_type(Path::new("a.PNG")), Some("image/png"));
+        assert_eq!(image_media_type(Path::new("a.jpeg")), Some("image/jpeg"));
+        // Nada de ler arquivo arbitrário só porque o caminho apareceu numa anotação.
+        assert_eq!(image_media_type(Path::new("segredo.txt")), None);
+        assert_eq!(image_media_type(Path::new("a.exe")), None);
+        assert_eq!(image_media_type(Path::new("sem_extensao")), None);
+        assert!(read_image_file("C:\\nao\\existe\\a.png").is_none());
     }
 
     #[test]

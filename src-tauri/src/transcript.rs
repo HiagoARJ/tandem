@@ -19,6 +19,13 @@ pub struct ToolResult {
     pub is_error: bool,
     /// O texto foi cortado em [`MAX_TOOL_CHARS`].
     pub truncated: bool,
+    /// Quantas imagens o resultado trouxe (um `Read` de `.png` devolve a imagem aqui dentro).
+    ///
+    /// Só a CONTAGEM, como em [`Item::User`]: os bytes vêm sob demanda por
+    /// `chat_message_images`, porque uma captura de tela tem centenas de KB em base64 e a
+    /// transcrição inteira ficaria pesada para quem nunca vai clicar na miniatura.
+    #[serde(default)]
+    pub images: u32,
 }
 
 /// Um item da transcrição. Em JSON: `{"kind": "user" | "assistant" | "thinking" | "tool" | "system", ...}`.
@@ -135,21 +142,93 @@ pub fn tool_input_html(name: &str, input: &Value) -> String {
 }
 
 /// Texto de um `tool_result` (string ou lista de blocos text/image).
+///
+/// O bloco `image` vira texto vazio, e não `[imagem]`: quando há imagem, a UI mostra a
+/// MINIATURA (ver [`ToolResult::images`]), e um marcador de texto ao lado dela seria ruído.
 fn tool_result_text(content: Option<&Value>) -> String {
-    match content {
+    let bruto = match content {
         Some(Value::String(t)) => t.clone(),
         Some(Value::Array(blocks)) => blocks
             .iter()
             .map(|b| match s(b, "type") {
                 Some("text") => s(b, "text").unwrap_or("").to_string(),
-                Some("image") => "[imagem]".to_string(),
+                Some("image") => String::new(),
                 Some(other) => format!("[{other}]"),
                 None => String::new(),
             })
+            .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()
             .join("\n"),
         _ => String::new(),
+    };
+    strip_image_notes(&bruto).0
+}
+
+/// Quantos blocos `image` há no conteúdo (de um `tool_result`, por exemplo).
+fn count_images(content: Option<&Value>) -> u32 {
+    match content {
+        Some(Value::Array(blocks)) => blocks.iter().filter(|b| s(b, "type") == Some("image")).count() as u32,
+        _ => 0,
     }
+}
+
+/// Começo da anotação que o CLI põe no texto no lugar de uma imagem.
+const IMAGE_NOTE: &str = "[Image: ";
+
+/// Tira as anotações `[Image: …]` do texto e diz quantas delas apontavam para um ARQUIVO.
+///
+/// O CLI escreve duas formas:
+/// - `[Image: original 2560x1640, displayed at 2000x1281…]` — acompanha um bloco `image` que
+///   está logo ali; a imagem existe no JSON, a anotação é só legenda;
+/// - `[Image: source: C:\…\images\1.png, original 2004x666…]` — NÃO existe bloco `image`
+///   nenhum: a mensagem é só texto e a imagem está no disco, no caminho da anotação.
+///
+/// Só a segunda forma conta, porque só ela representa uma imagem que ainda não foi contada.
+/// As duas somem do texto: com a miniatura na tela, a anotação vira ruído.
+fn strip_image_notes(text: &str) -> (String, u32) {
+    if !text.contains(IMAGE_NOTE) {
+        return (text.to_string(), 0);
+    }
+    let (mut out, mut resto, mut arquivos) = (String::with_capacity(text.len()), text, 0);
+    while let Some(i) = resto.find(IMAGE_NOTE) {
+        // Sem `]` depois da abertura não é anotação: devolve o resto como está.
+        let Some(j) = resto[i..].find(']') else { break };
+        let miolo = &resto[i + IMAGE_NOTE.len()..i + j];
+        if miolo.starts_with("source: ") {
+            arquivos += 1;
+        }
+        out.push_str(&resto[..i]);
+        resto = &resto[i + j + 1..];
+    }
+    out.push_str(resto);
+    (out.trim().to_string(), arquivos)
+}
+
+/// Caminhos de arquivo das anotações `[Image: source: …]` de um texto, na ordem.
+///
+/// Usado por `commands/chat.rs` para abrir a imagem anexada por referência. O caminho sai
+/// SEMPRE daqui, nunca do JavaScript: deixar a UI mandar um caminho seria uma porta para ler
+/// qualquer arquivo do disco.
+pub fn image_ref_paths(text: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut resto = text;
+    while let Some(i) = resto.find(IMAGE_NOTE) {
+        let Some(j) = resto[i..].find(']') else { break };
+        let miolo = &resto[i + IMAGE_NOTE.len()..i + j];
+        if let Some(src) = miolo.strip_prefix("source: ") {
+            // `source: <caminho>, original 2004x666, …` — o caminho vai até o `, original`.
+            let caminho = match src.find(", original") {
+                Some(k) => &src[..k],
+                None => src.split(',').next().unwrap_or(src),
+            };
+            let caminho = caminho.trim();
+            if !caminho.is_empty() {
+                out.push(caminho.to_string());
+            }
+        }
+        resto = &resto[i + j + 1..];
+    }
+    out
 }
 
 fn system_item(ts: Option<String>, level: &str, text: &str) -> Item {
@@ -251,9 +330,15 @@ pub fn build_with(lines: &[Value], sidechain: bool) -> Transcript {
                                     let id = s(b, "tool_use_id").unwrap_or("");
                                     let (body, truncated) = cut(&tool_result_text(b.get("content")), MAX_TOOL_CHARS);
                                     let res = ToolResult {
-                                        html: plain(&body),
+                                        // Resultado só de imagem (um `Read` de `.png`) nao tem
+                                        // texto: html vazio para a UI nao desenhar uma caixa de
+                                        // "RESULTADO" em branco embaixo da miniatura.
+                                        html: if body.trim().is_empty() { String::new() } else { plain(&body) },
                                         is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
                                         truncated,
+                                        // Imagem ANINHADA no resultado: um `Read` de `.png` devolve
+                                        // `content: [{type:"image"}, {type:"text","[Image: …]"}]`.
+                                        images: count_images(b.get("content")),
                                     };
                                     match tools.get(id).and_then(|i| items.get_mut(*i)) {
                                         Some(Item::Tool { result, .. }) => *result = Some(res),
@@ -270,8 +355,13 @@ pub fn build_with(lines: &[Value], sidechain: bool) -> Transcript {
                                 _ => {}
                             }
                         }
-                        if !text.is_empty() || images > 0 {
-                            items.extend(user_text_item(&uuid, ts, &text.join("\n"), images));
+                        // Imagem ANEXADA POR CAMINHO: o conteúdo é só texto, e o texto traz a
+                        // anotação `[Image: source: C:\…\images\1.png, original 2004x666, …]`.
+                        // Cada anotação dessas é uma imagem que existe no disco.
+                        let juntado = text.join("\n");
+                        let (limpo, refs) = strip_image_notes(&juntado);
+                        if !limpo.trim().is_empty() || images + refs > 0 {
+                            items.extend(user_text_item(&uuid, ts, &limpo, images + refs));
                         }
                     }
                     _ => {}
@@ -331,6 +421,66 @@ pub fn build_with(lines: &[Value], sidechain: bool) -> Transcript {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// As três formas que o CLI usa para pôr imagem numa mensagem.
+    #[test]
+    fn counts_the_three_image_shapes() {
+        let caminho = "C:\\Users\\x\\AppData\\Local\\Temp\\claude\\p\\s\\images\\1.png";
+        let lines = vec![
+            // 1. anexo normal: bloco `image` no topo.
+            json!({"type":"user","uuid":"u1","timestamp":"t","message":{"role":"user","content":[
+                {"type":"text","text":"olha isto"},
+                {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAA"}}]}}),
+            // 2. anexo por referência: só texto, com a anotação apontando para o disco.
+            json!({"type":"user","uuid":"u2","timestamp":"t","message":{"role":"user","content":[
+                {"type":"text","text":format!("antes [Image: source: {caminho}, original 2004x666, displayed at 2000x665.] depois")}]}}),
+            // 3. imagem ANINHADA no resultado de um `Read`.
+            json!({"type":"assistant","uuid":"a1","timestamp":"t","message":{"model":"m","content":[
+                {"type":"tool_use","id":"tr1","name":"Read","input":{"file_path":"a.png"}}]}}),
+            json!({"type":"user","uuid":"u3","timestamp":"t","message":{"role":"user","content":[
+                {"type":"tool_result","tool_use_id":"tr1","content":[
+                    {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"BBB"}},
+                    {"type":"text","text":"[Image: original 2560x1640, displayed at 2000x1281.]"}]}]}}),
+        ];
+        let t = build(&lines);
+        let imagens: Vec<u32> = t
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::User { images, .. } => Some(*images),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(imagens, vec![1, 1], "anexo no topo e anexo por caminho contam 1 cada");
+
+        let Some(Item::Tool { result: Some(r), .. }) = t.items.iter().find(|i| matches!(i, Item::Tool { .. })) else {
+            panic!("faltou o card da ferramenta")
+        };
+        assert_eq!(r.images, 1, "a imagem dentro do tool_result conta no card");
+        // A anotação some do texto quando a miniatura entra no lugar dela.
+        assert!(!r.html.contains("[Image:"), "{}", r.html);
+        let texto_u2 = t
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::User { uuid, html, .. } if uuid == "u2" => Some(html.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(texto_u2.contains("antes") && texto_u2.contains("depois"), "o texto de verdade fica: {texto_u2}");
+        assert!(!texto_u2.contains("[Image:"), "a anotação sai: {texto_u2}");
+    }
+
+    #[test]
+    fn extracts_image_paths_from_notes() {
+        let t = "[Image: source: C:\\a b\\1.png, original 10x10, displayed at 5x5.] e [Image: original 2x2.]";
+        assert_eq!(image_ref_paths(t), vec!["C:\\a b\\1.png"]);
+        // Sem `source:` não há arquivo nenhum para abrir.
+        assert!(image_ref_paths("[Image: original 2x2.]").is_empty());
+        // Anotação sem fecho não pode derrubar nem entrar em laço.
+        assert!(image_ref_paths("[Image: source: C:\\x.png").is_empty());
+        assert_eq!(strip_image_notes("[Image: source: C:\\x.png").1, 0);
+    }
 
     #[test]
     fn builds_items_and_links_tool_results() {

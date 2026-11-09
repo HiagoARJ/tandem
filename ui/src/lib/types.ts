@@ -257,6 +257,11 @@ export interface ToolResult {
   html: string;
   is_error: boolean;
   truncated: boolean;
+  /**
+   * Quantas imagens o resultado trouxe (um `Read` de `.png` devolve a imagem dentro do
+   * `tool_result`). Só a contagem: os pixels vêm por `chat_message_images`, sob demanda.
+   */
+  images: number;
 }
 
 export type Item =

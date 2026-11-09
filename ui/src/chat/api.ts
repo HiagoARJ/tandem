@@ -135,11 +135,14 @@ export const chatApi = {
   subagents: (session_path: string) => invoke<SubagentInfo[]>("list_subagents", { session_path }),
 
   /**
-   * Imagens (base64) de uma mensagem do histórico, pelo `uuid` da linha do `.jsonl`.
-   * Comando acrescentado para o visualizador de imagem: o markdown do backend é sanitizado e
-   * nunca contém `<img>`, então os pixels de uma mensagem antiga só vêm por aqui.
+   * Imagens (base64) de uma mensagem do histórico, sob demanda.
+   *
+   * Por `uuid` da linha (anexo da mensagem, no JSON ou referenciado por caminho no disco) ou por
+   * `tool_use_id` (imagem aninhada no `tool_result`, caso do `Read` de um `.png`). O caminho do
+   * arquivo é resolvido no BACKEND a partir do próprio transcript — a UI nunca manda caminho.
    */
-  messageImages: (path: string, uuid: string) => invoke<ImageData[]>("chat_message_images", { path, uuid }),
+  messageImages: (a: { path: string; uuid?: string; tool_use_id?: string }) =>
+    invoke<ImageData[]>("chat_message_images", { path: a.path, uuid: a.uuid ?? null, tool_use_id: a.tool_use_id ?? null }),
 
   /** Abre o diálogo nativo de salvar e grava a imagem. `null` = o usuário cancelou. */
   saveImage: (media_type: string, data: string, suggested_name: string) =>
