@@ -112,7 +112,10 @@ export function SectionNav({ secoes, resumo, chave }: { secoes: SecaoNav[]; resu
       // último botão sem ser cortado pelo `overflow-x-auto`. A barra de rolagem fica escondida: a
       // 900 px ela era uma faixa a mais debaixo dos botões, e o último botão cortado na borda já diz
       // que há mais. Pelo teclado não faz falta: o foco rola o índice sozinho.
-      className="glass-2 sticky top-0 z-10 -mx-1 flex min-w-0 items-center gap-1 overflow-x-auto rounded-lg px-1.5 py-1.5 whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      // `z-20`: acima das colunas pregadas das tabelas (`z-10`), que vêm depois no documento e
+      // por isso ganhavam o empate, passando por cima do índice. Fundo opaco: esta barra fica
+      // sobre conteúdo rolando, e com o vidro translúcido os números de baixo vazavam por ela.
+      className="glass-2 sticky top-0 z-20 -mx-1 flex bg-[var(--glass-tint)] min-w-0 items-center gap-1 overflow-x-auto rounded-lg px-1.5 py-1.5 whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {secoes.map((s) => (
         <button
