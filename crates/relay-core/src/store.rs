@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS limit_hits (
 
 CREATE TABLE IF NOT EXISTS limit_snapshots (
     account TEXT NOT NULL, fetched_ms INTEGER NOT NULL, kind TEXT NOT NULL,
-    percent REAL NOT NULL, resets_at TEXT, PRIMARY KEY (account, fetched_ms, kind)
+    percent REAL NOT NULL, resets_at TEXT, source TEXT, PRIMARY KEY (account, fetched_ms, kind)
 );
 CREATE TABLE IF NOT EXISTS session_meta (
     path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, json TEXT NOT NULL
@@ -146,8 +146,24 @@ impl Store {
     fn init(conn: Connection) -> Result<Self> {
         let s = Self { conn };
         s.conn.execute_batch(SCHEMA)?;
+        s.add_missing_columns()?;
         s.ensure_index_version()?;
         Ok(s)
+    }
+
+    /// Colunas acrescentadas depois do esquema original, em tabelas que **sobrevivem** à troca
+    /// de [`INDEX_VERSION`] (por isso não dá para resolver subindo a versão: o histórico de
+    /// limites não é reconstruível a partir das transcrições, e apagá-lo perderia dado real).
+    ///
+    /// - `limit_snapshots.source`: de onde veio cada medição (`cache` = cache do CLI no
+    ///   `.claude.json`, `live` = `rate_limit_event`). Linhas antigas ficam `NULL`, que a
+    ///   leitura trata como `cache` — o rótulo conservador, que não promete frescor.
+    fn add_missing_columns(&self) -> Result<()> {
+        let has: bool = self.conn.prepare("SELECT 1 FROM pragma_table_info('limit_snapshots') WHERE name = 'source'")?.exists([])?;
+        if !has {
+            self.conn.execute_batch("ALTER TABLE limit_snapshots ADD COLUMN source TEXT;")?;
+        }
+        Ok(())
     }
 
     /// Versão do índice gravada no banco (0 = banco antigo, sem `meta`).

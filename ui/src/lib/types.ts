@@ -114,6 +114,11 @@ export function identityLabel(a: Pick<AccountView, "identity">): string {
   return "não logado";
 }
 
+/** A conta tem login? (Credencial no disco ou identidade no `.claude.json`.) */
+export function hasLogin(a: Pick<AccountView, "has_credentials" | "identity">): boolean {
+  return a.has_credentials || !!a.identity?.email;
+}
+
 /** Janela de limite pelo tipo. */
 export function limitWindow(l: Limits | null | undefined, kind: string): LimitWindow | undefined {
   return l?.windows.find((w) => w.kind === kind);
@@ -151,6 +156,17 @@ export interface ProjectNode {
   /** A pasta foi aberta à mão ("Abrir pasta") e está salva na config. */
   manual: boolean;
   sessions: SessionItem[];
+}
+
+/**
+ * Pasta temporária ou de rascunho? São as que poluíam a barra lateral: o `scratch-2026-11-09-8628`
+ * que scripts e agentes criam, o `tmpab12cd34` do Python, e tudo dentro da pasta TEMP do Windows.
+ * A barra lateral recolhe estas num grupo "Temporários" (sem esconder: a busca acha).
+ */
+export function isTempProject(p: Pick<ProjectNode, "path" | "name">): boolean {
+  const caminho = p.path.replace(/\//g, "\\").toLowerCase();
+  if (/\\appdata\\local\\temp(\\|$)/.test(caminho) || /\\(tmp|temp)\\/.test(caminho)) return true;
+  return /^scratch[-_]/i.test(p.name) || /^tmp[a-z0-9_-]{5,}$/i.test(p.name);
 }
 
 export interface AccountTree {
@@ -352,7 +368,13 @@ export type TabKind =
   | { kind: "chat"; target: ChatTarget }
   | { kind: "usage" }
   | { kind: "accounts" }
-  | { kind: "subagent"; ref: SubagentRef };
+  | { kind: "subagent"; ref: SubagentRef }
+  /**
+   * Mapa de agentes de uma conversa (dono: o agente do chat, `ui/src/agents/AgentsPage.tsx`).
+   * Única por conversa. `chatTab` é a aba de chat de onde foi aberto (para ler o estado ao
+   * vivo dos sub-agentes); fica FORA da comparação de `sameTab`.
+   */
+  | { kind: "agents"; target: ChatTarget; chatTab?: number };
 
 export interface Tab {
   id: number;
@@ -382,5 +404,6 @@ export function sameTab(a: TabKind, b: TabKind): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "chat" && b.kind === "chat") return sameSession(a.target, b.target);
   if (a.kind === "subagent" && b.kind === "subagent") return sameFile(a.ref.path, b.ref.path);
+  if (a.kind === "agents" && b.kind === "agents") return sameSession(a.target, b.target);
   return true; // `usage` e `accounts` são únicas.
 }

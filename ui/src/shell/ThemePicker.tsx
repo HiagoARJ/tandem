@@ -64,8 +64,15 @@ export function ThemePicker() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        // Teclado: o foco volta para o botão da paleta, não se perde no `body`.
+        btn.current?.querySelector("button")?.focus();
+      }
     };
+    // Abre com o foco no tema marcado (dá para escolher só com setas e Enter). A prévia
+    // acompanha o foco, como acompanha o mouse.
+    const t = setTimeout(() => document.querySelector<HTMLElement>('[data-theme-menu] [role="menuitemradio"][aria-checked="true"]')?.focus(), 30);
     const onDown = (e: PointerEvent) => {
       if (!(e.target as Element | null)?.closest?.("[data-theme-menu], [data-theme-button]")) setOpen(false);
     };
@@ -74,6 +81,7 @@ export function ThemePicker() {
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown);
+      clearTimeout(t);
       previewTheme(null);
     };
   }, [open, previewTheme]);
@@ -107,6 +115,19 @@ export function ThemePicker() {
               transition={pop}
               // Sair do menu inteiro cancela a prévia; sair de um item para o outro não.
               onPointerLeave={() => previewTheme(null)}
+              // ↑/↓ andam pelos itens (temas e efeitos), Home/End vão às pontas, Tab fecha.
+              onKeyDown={(e) => {
+                const itens = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+                const i = itens.indexOf(document.activeElement as HTMLElement);
+                const ir = (n: number) => itens[(n + itens.length) % itens.length]?.focus();
+                if (e.key === "ArrowDown") ir(i + 1);
+                else if (e.key === "ArrowUp") ir(i - 1);
+                else if (e.key === "Home") ir(0);
+                else if (e.key === "End") ir(itens.length - 1);
+                else if (e.key === "Tab") setOpen(false);
+                else return;
+                if (e.key !== "Tab") e.preventDefault();
+              }}
             >
               <div className="px-2 pt-1 pb-1.5 text-2xs font-semibold tracking-wide text-muted uppercase">Tema</div>
               {THEMES.map((t, i) => {

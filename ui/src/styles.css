@@ -184,8 +184,11 @@
   --acc-line: color-mix(in srgb, var(--acc) 42%, transparent);
   --acc-glow: color-mix(in srgb, var(--acc) 55%, transparent);
   /* Versão legível para TEXTO e ÍCONE: puxa a cor da conta na direção do texto do tema. Sem
-     isso, uma conta azul-escuro desaparece num tema escuro. */
-  --acc-text: color-mix(in srgb, var(--acc) 62%, var(--text-1));
+     isso, uma conta azul-escuro desaparece num tema escuro. 40% de conta é o máximo que passa
+     4.5:1 com QUALQUER cor que o usuário escolha, no pior caso (texto sobre `--acc-soft` num
+     cartão de vidro sobre papel de parede branco/preto): com 62% uma conta #e11d48 dava 3,7:1 no
+     Aurora e uma amarela dava 2,6:1 no Tahoe claro (scratchpad/casca/contraste_casca.py). */
+  --acc-text: color-mix(in srgb, var(--acc) 40%, var(--text-1));
 
   /* ---- reflexo que segue o cursor (classe `.lustre`) ------------------------------------- */
   /* `--mx`/`--my` são escritos pelo ouvinte global em `src/stores/theme.ts`. O padrão fora da
@@ -197,6 +200,14 @@
 
   color-scheme: dark;
   accent-color: var(--accent);
+}
+
+/* Janela estreita: a barra lateral cede espaço ao chat. Em 900 px, 300 px eram um terço da
+   largura útil. (E Ctrl+B recolhe a barra inteira — `stores/ui.ts`.) */
+@media (max-width: 1080px) {
+  :root {
+    --w-sidebar: 252px;
+  }
 }
 
 /* =============================================================================================
@@ -342,7 +353,7 @@
 
   --text-1: #eef7fb;
   --text-2: #bed4e0;
-  --text-3: #a3b9c7;
+  --text-3: #a6bcca; /* era #a3b9c7: 4,48:1 sobre a casca no pior caso; agora 4,64:1 */
 
   --accent: #0369a1;
   --accent-text: #7dd3fc;
@@ -615,6 +626,12 @@
    5. BASE
    ============================================================================================= */
 
+@layer base {
+/* EM CAMADA DE PROPÓSITO. O Tailwind 4 põe as utilidades em `@layer utilities`, e uma regra
+   FORA de camada vence qualquer regra em camada, seja qual for a especificidade. Sem o `@layer
+   base`, `button { color: inherit }` anulava o `text-*` de todo botão (o "Remover" saía branco em
+   vez de vermelho), `* { scrollbar-width: thin }` anulava o `[scrollbar-width:none]` da faixa de
+   abas, e o `:focus-visible` trocava o raio de quem recebia foco. */
 html,
 body,
 #root {
@@ -747,6 +764,7 @@ kbd {
   background: color-mix(in srgb, var(--text-1) 30%, transparent);
   background-clip: padding-box;
 }
+} /* @layer base */
 
 /* =============================================================================================
    6. CLASSES UTILITÁRIAS — É ESTE O CONTRATO
@@ -758,6 +776,9 @@ kbd {
 /* ---- vidro ------------------------------------------------------------------------------- */
 /* `.glass-1` a `.glass-4`: fundo, desfoque, borda, brilho interno e sombra do nível.
    Use em CONTÊINER. Dentro, as linhas usam `bg-row-hover` e afins. */
+@layer components {
+/* Classes do contrato em `@layer components`: uma utilidade do Tailwind na mesma tag ganha
+   (`glass-2 border-t-2 border-t-acc` pinta a faixa da conta; `lustre absolute` fica absoluto). */
 .glass-1,
 .glass-2,
 .glass-3,
@@ -867,6 +888,7 @@ kbd {
   position: relative;
   z-index: 1;
 }
+} /* @layer components */
 
 /* ---- borda com gradiente animado --------------------------------------------------------- */
 /* `@property` é o que permite animar um ângulo: sem ele o `conic-gradient` salta. */
@@ -931,6 +953,7 @@ kbd {
 /* ---- pressionar e levantar --------------------------------------------------------------- */
 /* Em React prefira `whileTap={{ scale: .97 }}` do Framer (tem mola e interrompe bem). Estas
    classes são para elemento que não é `motion.*` — e para o CSS continuar certo com JS lento. */
+@layer components {
 .press {
   transition: transform var(--d-fast) var(--ease-out);
 }
@@ -960,6 +983,7 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+} /* @layer components */
 
 /* Realce do termo buscado. Usa o acento da conta, com véu para o texto não sumir. */
 mark,

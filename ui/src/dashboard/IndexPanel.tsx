@@ -17,7 +17,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { Activity, CircleCheck, Database, FileSearch, RefreshCw, Stethoscope, TriangleAlert } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
 import { ageMs, formatBytes } from "../lib/format";
@@ -38,8 +38,34 @@ import type { Diagnosis } from "./types";
    Barra de progresso da indexação
    ============================================================================================= */
 
+/** Depois de quanto tempo indexando o cartão de progresso aparece. */
+const ESPERA_CARTAO_MS = 4000;
+
 /**
- * Faixa de progresso. Aparece e desaparece sozinha conforme `status.indexing`.
+ * A indexação em curso já passou de [`ESPERA_CARTAO_MS`]?
+ *
+ * Existe por causa de um salto de layout medido no app real: com uma conversa aberta, cada turno
+ * dispara uma reindexação incremental curta (1,3 a 2 s). O cartão aparecia e sumia a cada uma —
+ * **4 vezes em 45 s** —, empurrando a página inteira ~107 px para baixo e de volta. Quem estivesse
+ * lendo via o texto pular, e o salto do índice de seções parava fora do lugar. Indexação curta
+ * agora só aparece no texto do cabeçalho ("Indexando conversas…"), que não mexe em nada; o cartão
+ * fica para a leitura longa — a primeira, de ~1,9 GB, e o "reindexar do zero".
+ */
+function useIndexacaoLonga(indexando: boolean): boolean {
+  const [longa, setLonga] = useState(false);
+  useEffect(() => {
+    if (!indexando) {
+      setLonga(false);
+      return;
+    }
+    const t = setTimeout(() => setLonga(true), ESPERA_CARTAO_MS);
+    return () => clearTimeout(t);
+  }, [indexando]);
+  return longa;
+}
+
+/**
+ * Faixa de progresso, só em indexação longa (ver [`useIndexacaoLonga`]).
  *
  * Fica no topo do painel (e não escondida num cartão no fim): quando o índice está sendo
  * construído, os números da tela ainda estão incompletos, e isso precisa estar visível.
@@ -47,6 +73,7 @@ import type { Diagnosis } from "./types";
 export function IndexProgress() {
   const status = useMetrics((s) => s.status);
   const progress = useMetrics((s) => s.progress);
+  const longa = useIndexacaoLonga(status.indexing);
   const nome = progress?.account || status.account;
   const feitos = progress?.files_done ?? status.files_done;
   const total = progress?.files_total ?? status.files_total;
@@ -55,7 +82,7 @@ export function IndexProgress() {
 
   return (
     <AnimatePresence initial={false}>
-      {status.indexing && (
+      {status.indexing && longa && (
         <motion.div
           variants={collapseVariants}
           initial="initial"

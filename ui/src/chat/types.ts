@@ -220,10 +220,72 @@ export interface SubagentLive {
   running: string | null;
   /** Já houve algum resultado de erro. */
   failed: boolean;
+  /** Quando o primeiro passo chegou (ms). Dá a duração ao vivo antes de o disco saber dela. */
+  startedAt: number;
 }
 
 /** Quantas linhas do sub-agente ficam na memória por cartão. */
 export const SUBAGENT_TAIL = 12;
+
+/* =============================================================================================
+   Mapa de agentes (`chat_agents_map`, `src-tauri/src/commands/chat/agents.rs`)
+   ============================================================================================= */
+
+/** Tokens de um agente, somados por mensagem (deduplicados por `message.id` no backend). */
+export interface AgentTokens {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
+/** Um sub-agente, como o disco o conhece. */
+export interface AgentNode {
+  agent_id: string;
+  /** Chamada `Agent`/`Task` que o criou — liga o nó ao cartão e ao estado ao vivo. */
+  tool_use_id: string;
+  /** `agentId` do sub-agente pai; `null` = filho direto da conversa. */
+  parent_agent_id: string | null;
+  depth: number;
+  agent_type: string;
+  description: string;
+  model: string | null;
+  started: string | null;
+  ended: string | null;
+  duration_ms: number | null;
+  tokens: AgentTokens;
+  messages: number;
+  tool_calls: number;
+  finished: boolean;
+  /** `.jsonl` do sub-agente (abre a transcrição). */
+  path: string;
+}
+
+export interface AgentsMap {
+  root: {
+    model: string | null;
+    /** Tokens EM CONTEXTO: entrada + cache lido + cache gravado da última mensagem. */
+    context_tokens: number;
+    started: string | null;
+    ended: string | null;
+  };
+  agents: AgentNode[];
+}
+
+/** Total de tokens de um agente (o que ele consumiu, cache incluído). */
+export function totalTokens(t: AgentTokens): number {
+  return t.input + t.output + t.cache_read + t.cache_write;
+}
+
+/** "42 s", "1 min 14 s", "1 h 3 min". */
+export function fmtDuracao(ms: number | null | undefined): string {
+  if (ms == null || ms < 0) return "—";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
 
 /** Processo que terminou. */
 export interface ExitInfo {

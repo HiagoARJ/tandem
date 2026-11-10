@@ -24,11 +24,20 @@ import { formatBytes } from "../lib/format";
    ============================================================================================= */
 
 /** Botão que abre o seletor nativo de pasta. Passa o resultado para `onPicked`. */
-export function PickFolderButton({ onPicked, label = "Abrir pasta" }: { onPicked: (f: PickedFolder) => void; label?: string }) {
+export function PickFolderButton({
+  onPicked,
+  label = "Abrir pasta",
+  primary,
+}: {
+  onPicked: (f: PickedFolder) => void;
+  label?: string;
+  /** É a ação principal da tela (tela inicial). Na barra lateral fica secundário. */
+  primary?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   return (
     <Button
-      variant="secondary"
+      variant={primary ? "primary" : "secondary"}
       size="sm"
       icon={FolderPlus}
       loading={busy}
@@ -100,7 +109,7 @@ export function OpenFolderDialog({ picked, onClose }: { picked: PickedFolder | n
       locked={busy}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button variant="subtle" onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
           <Button variant="secondary" onClick={() => void confirmar(false)} disabled={busy}>
@@ -285,7 +294,7 @@ export function CopyProjectDialog({ target, onClose }: { target: CopyTarget | nu
                     <Button variant="primary" disabled={vazio} onClick={() => void copiar()}>
                       Copiar agora
                     </Button>
-                    <Button variant="ghost" onClick={onClose}>
+                    <Button variant="subtle" onClick={onClose}>
                       Cancelar
                     </Button>
                   </div>
@@ -326,7 +335,7 @@ export function CopyProjectDialog({ target, onClose }: { target: CopyTarget | nu
                 <Button variant="primary" icon={FolderSymlink} onClick={() => void gravarOverride()}>
                   {`Usar ${destNome} nesta pasta`}
                 </Button>
-                <Button variant="ghost" onClick={onClose}>
+                <Button variant="subtle" onClick={onClose}>
                   Deixar como está
                 </Button>
               </div>

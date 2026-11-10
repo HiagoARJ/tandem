@@ -8,9 +8,11 @@
  * - tem o filtro `declared_only`, que é novo no backend: ele descarta o uso sem dono declarado
  *   na transcrição (o palpite pela pasta), e é como se confere o número sem estimativa.
  *
- * A barra é **pregada no topo** (`sticky`) porque todos os gráficos abaixo dependem dela, e
- * rolar até o fim da página perdendo o filtro de vista era desorientador. Vidro aqui é legítimo:
- * é um contêiner, não uma linha de lista.
+ * **A barra NÃO é pregada no topo**, e era. A auditoria mediu o custo: a 900 px ela quebra em
+ * quatro linhas (~170 px, um quinto da altura) e ficava por cima de tudo ao rolar, cobrindo o
+ * título das seções. Quem orienta a rolagem agora é o índice de seções da página (uma linha só,
+ * pregado, com o resumo do recorte e um atalho de volta para cá) — ver `UsagePage.tsx`.
+ * Vidro aqui é legítimo: é um contêiner, não uma linha de lista.
  */
 
 import { Check, FilterX } from "lucide-react";
@@ -186,7 +188,7 @@ export function FilterBar({
   );
 
   return (
-    <div className="glass-2 sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2.5 rounded-lg px-3.5 py-2.5">
+    <div id="consumo-filtros" className="glass-2 flex min-w-0 scroll-mt-16 flex-wrap items-center gap-x-5 gap-y-2.5 rounded-lg px-3.5 py-2.5">
       {/* ---- contas ---- */}
       <div role="group" aria-label="Contas" className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="text-xs text-muted">Contas</span>

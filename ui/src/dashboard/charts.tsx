@@ -29,7 +29,7 @@
  */
 
 import { motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { dataBar, EASE_OUT, stagger } from "../lib/motion";
 import { useFx } from "../stores/theme";
@@ -162,8 +162,8 @@ function XLabel({ x, y, children, anchor = "middle" }: { x: number; y: number; c
  * Um alvo de mouse sobre o SVG, com a dica do design system.
  *
  * O `<span>` do `Tooltip` recebe `block h-full w-full` e preenche o `<div>` posicionado, então a
- * dica se ancora na banda certa. `tabIndex` deixa o gráfico navegável pelo teclado: o `Tooltip`
- * abre no `focus` também.
+ * dica se ancora na banda certa. O `tabIndex` de cada alvo é decidido pela [`HitLayer`] (um item
+ * tabulável por gráfico, setas entre eles); o `Tooltip` abre no `focus` também.
  */
 function Hit({
   left,
@@ -191,10 +191,13 @@ function Hit({
         <div
           role={onClick ? "button" : "img"}
           aria-label={label}
-          tabIndex={0}
+          data-hit=""
           onClick={onClick}
           className={cn(
-            "h-full w-full rounded-[3px] outline-none",
+            // Sem `outline-none`: o anel global de `:focus-visible` é o que mostra, pelo teclado,
+            // em qual barra/célula o foco está. A versão anterior escondia o anel e deixava só um
+            // fundo quase invisível — a passada de teclado não achava o foco em nenhum gráfico.
+            "h-full w-full rounded-[3px] focus-visible:outline-offset-1",
             // Só `background-color` muda no hover: nada de `backdrop-filter` aqui (são dezenas
             // de elementos, e cada um viraria uma camada de composição).
             highlight && "hover:bg-row-hover focus-visible:bg-row-hover",
@@ -319,7 +322,7 @@ export function StackedTokens({
               </svg>
 
               {/* Camada de alvos do mouse, uma por banda. */}
-              <HitLayer>
+              <HitLayer label="Tokens por período">
                 {bs.map((b, i) => (
                   <Hit
                     key={b.start}
@@ -365,15 +368,75 @@ export function StackedTokens({
 }
 
 /**
- * Camada absoluta dos alvos de mouse, exatamente sobre o SVG.
+ * Camada absoluta dos alvos de mouse, exatamente sobre o SVG — e o teclado do gráfico.
  *
  * `pointer-events-none` na camada (e `pointer-events-auto` em cada alvo) é importante: a camada
  * cobre o contêiner inteiro, inclusive o que vem DEPOIS do SVG — legenda do gráfico de blocos,
  * aviso de "mostrando os N mais recentes" —, e sem isso ela engoliria o clique e o hover desses
  * elementos.
+ *
+ * ===== TECLADO: UMA PARADA POR GRÁFICO (roving tabindex) =====
+ * A primeira versão dava `tabIndex={0}` a cada alvo, e a passada só de teclado mediu o estrago:
+ * **197 paradas de Tab dentro de gráficos** (o heatmap sozinho, 168 — uma por célula), e ~200 Tabs
+ * para chegar em "Projetos". Agora o gráfico inteiro é UMA parada: Tab entra no item ativo, as
+ * setas andam entre os itens (←/→ de um em um; ↑/↓ de uma linha inteira quando `cols` é dado,
+ * que é o caso do heatmap), Home/End vão às pontas, e Tab sai do gráfico. A dica abre no item
+ * focado, porque o `Tooltip` também ouve `focus`. Ao voltar, o foco cai no último item visitado.
  */
-function HitLayer({ children }: { children: ReactNode }) {
-  return <div className="pointer-events-none absolute inset-0">{children}</div>;
+function HitLayer({ children, label, cols }: { children: ReactNode; label: string; cols?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  const itens = () => [...(ref.current?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])];
+
+  // Depois de cada render: exatamente UM item com tabIndex 0 (o último visitado, se ainda existir;
+  // senão o primeiro). Os itens mudam quando o filtro muda, então isso roda sempre.
+  useLayoutEffect(() => {
+    const todos = itens();
+    if (!todos.length) return;
+    const ativo = todos.find((e) => e.tabIndex === 0) ?? todos[0]!;
+    for (const e of todos) e.tabIndex = e === ativo ? 0 : -1;
+  });
+
+  const focar = (alvo: HTMLElement, todos: HTMLElement[]) => {
+    for (const e of todos) e.tabIndex = e === alvo ? 0 : -1;
+    alvo.focus();
+  };
+
+  const onKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const todos = itens();
+    const i = todos.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    const passo = cols ?? 1;
+    const destino: Record<string, number> = {
+      ArrowRight: i + 1,
+      ArrowLeft: i - 1,
+      ArrowDown: i + passo,
+      ArrowUp: i - passo,
+      Home: 0,
+      End: todos.length - 1,
+    };
+    const j = destino[ev.key];
+    if (j == null) return;
+    ev.preventDefault();
+    focar(todos[Math.max(0, Math.min(todos.length - 1, j))]!, todos);
+  };
+
+  return (
+    <div
+      ref={ref}
+      role="group"
+      aria-label={`${label} — use as setas para percorrer`}
+      onKeyDown={onKeyDown}
+      // Foco por clique também move o "item ativo", para o Tab de volta cair onde se estava.
+      onFocusCapture={(ev) => {
+        const alvo = ev.target as HTMLElement;
+        if (alvo.hasAttribute("data-hit")) for (const e of itens()) e.tabIndex = e === alvo ? 0 : -1;
+      }}
+      className="pointer-events-none absolute inset-0"
+    >
+      {children}
+    </div>
+  );
 }
 
 /** Legenda clicável das camadas de token. */
@@ -575,7 +638,7 @@ export function LimitHistory({
             </svg>
 
             {/* Alvo por ponto: 18x18 centrado na bolinha (o dedo de mira do mouse é generoso). */}
-            <HitLayer>
+            <HitLayer label="Pontos do histórico de limites">
               {bolinhas.map((b) => (
                 <Hit
                   key={b.key}
@@ -692,7 +755,7 @@ export function BlocksChart({ blocks, colorOf, nameOf }: { blocks: Block[]; colo
               <Baseline w={w} y={MT + plotH} />
             </svg>
 
-            <HitLayer>
+            <HitLayer label="Blocos de 5h">
               {bs.map((b, i) => (
                 <Hit
                   key={`${b.account}-${b.start}`}
@@ -845,7 +908,7 @@ export function Heatmap({ data }: { data: number[][] }) {
                   />
                 ))}
               </svg>
-              <HitLayer>
+              <HitLayer label="Uso por dia e hora" cols={24}>
                 {celulas.map((c) => (
                   <Hit
                     key={`${c.d}-${c.hr}`}

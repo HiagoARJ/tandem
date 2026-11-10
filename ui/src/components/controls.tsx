@@ -13,7 +13,7 @@
 
 import { motion } from "motion/react";
 import { Check, Minus, Search, X, type LucideIcon } from "lucide-react";
-import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { cn } from "../lib/cn";
 import { quick, slide, snappy } from "../lib/motion";
 
@@ -140,9 +140,31 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   const gid = useId();
+  // Padrão ARIA de grupo de rádio: o grupo é UMA parada de Tab (a opção marcada) e as setas
+  // trocam a opção. Antes cada opção era uma parada — só a barra de filtros do Consumo dava 16.
+  const temAtivo = options.some((o) => o.value === value);
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = options.findIndex((o) => o.value === value);
+    const n = options.length;
+    const destino =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? (i + 1) % n
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? (i - 1 + n) % n
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? n - 1
+              : -1;
+    if (destino < 0 || !options[destino]) return;
+    e.preventDefault();
+    onChange(options[destino].value);
+    const botoes = e.currentTarget.querySelectorAll<HTMLElement>("[role=radio]");
+    botoes[destino]?.focus();
+  };
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cn("inline-flex rounded-md border border-line bg-surface-2 p-0.5", className)}>
-      {options.map((o) => {
+    <div role="radiogroup" aria-label={ariaLabel} onKeyDown={onKey} className={cn("inline-flex rounded-md border border-line bg-surface-2 p-0.5", className)}>
+      {options.map((o, idx) => {
         const ativo = o.value === value;
         const Icon = o.icon;
         return (
@@ -151,6 +173,8 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={ativo}
+            aria-label={typeof o.label === "string" && o.label ? undefined : o.title}
+            tabIndex={ativo || (!temAtivo && idx === 0) ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
             className={cn(
@@ -182,12 +206,15 @@ export function SearchInput({
   placeholder = "Buscar…",
   className,
   onEscape,
+  onKeyDown,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   className?: string;
   onEscape?: () => void;
+  /** Teclas além do Esc (ex.: ↓ para descer da busca para a lista). */
+  onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
 }) {
   return (
     <div className={cn("gborder relative flex h-8 items-center rounded-md border border-line bg-surface-2", className)}>
@@ -200,7 +227,9 @@ export function SearchInput({
             e.stopPropagation();
             onChange("");
             onEscape?.();
+            return;
           }
+          onKeyDown?.(e);
         }}
         placeholder={placeholder}
         aria-label={placeholder}
@@ -215,7 +244,7 @@ export function SearchInput({
   );
 }
 
-const FIELD = "rounded-md border border-line bg-surface-2 px-2.5 text-base text-fg outline-none transition-colors placeholder:text-muted focus:border-accent-text disabled:opacity-50";
+const FIELD = "rounded-md border border-line bg-surface-2 px-2.5 text-base text-fg outline-none transition-colors placeholder:text-muted focus:border-accent-text disabled:opacity-50 aria-invalid:border-danger-text";
 
 export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...rest} className={cn("h-9 w-full", FIELD, className)} />;
@@ -275,13 +304,37 @@ export function ColorInput({ value, onChange, className }: { value: string; onCh
   );
 }
 
-/** Rótulo de formulário: texto pequeno em cima, campo embaixo. */
-export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+/**
+ * Rótulo de formulário: texto pequeno em cima, campo embaixo.
+ *
+ * `error` mostra a mensagem EMBAIXO DO CAMPO, em vermelho, no lugar da dica — é onde o olho
+ * está quando o erro acontece (um toast no canto some e cobre o resto da tela). Quem usa marca o
+ * campo com `aria-invalid` para a borda acender (ver `FIELD`).
+ */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  className,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <label className={cn("flex min-w-0 flex-col gap-1", className)}>
-      <span className="text-xs text-muted">{label}</span>
+      <span className={cn("text-xs", error ? "text-danger-text" : "text-muted")}>{label}</span>
       {children}
-      {hint && <span className="text-2xs text-muted">{hint}</span>}
+      {error ? (
+        <span role="alert" className="text-xs text-danger-text">
+          {error}
+        </span>
+      ) : (
+        hint && <span className="text-2xs text-muted">{hint}</span>
+      )}
     </label>
   );
 }

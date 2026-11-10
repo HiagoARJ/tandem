@@ -1,42 +1,89 @@
 /**
- * Barra de status: conta da aba ativa (ou a padrão) com as mini-barras de limite, as outras
- * contas em versão compacta, o estado do `claude.exe`, quantas abas de chat estão abertas e o
- * tema em vigor.
+ * Barra de status: responde de relance a três perguntas — **qual conta**, **quanto de limite** e
+ * **se algo está rodando**. Porte de `ui-leptos/src/status_bar.rs`, reorganizado na revisão de UX.
  *
- * Porte de `ui-leptos/src/status_bar.rs`.
+ * O que saiu e por quê:
+ * - o e-mail ao lado do nome ("Pessoal voce@exemplo.com") duplicava a identidade e era
+ *   cortado no meio; foi para a dica. O nome da conta já identifica;
+ * - "4 aba(s) de chat", "✓ claude" e o nome do tema: informação que não muda decisão nenhuma. O
+ *   `claude.exe` só aparece quando FALTA (aí é a coisa mais importante da barra), e o tema está
+ *   no seletor da barra de título.
  *
- * **Limites: versão rica, com o cache do CLI como rede de segurança.** Desde o porte do painel
- * de consumo, os limites vêm de `metrics_limits` (`src/dashboard/store.ts`), que sabe a projeção
- * (ritmo %/h, previsão de 100%, aviso de estouro antes do reset), a idade do dado e **a origem de
- * cada número** — `live` é um `rate_limit_event` de uma conversa aberta agora, `cache` é o que o
- * Claude Code gravou no `.claude.json`. Enquanto o módulo de métricas não respondeu (ou a conta
- * ainda não tem dado nenhum), a barra cai no `AccountView.limits`, que já chega pronto em
- * `list_accounts` — assim ela nunca fica vazia esperando o índice.
+ * Largura: a barra é um contêiner (`@container`) e as outras contas encolhem por degrau — nome +
+ * 5h + semanal na janela larga, só o pior percentual na média, e somem na estreita (a conta da
+ * aba ativa fica sempre). Antes, em 900 px, "Cliente X —" era escrito por cima do "5h 78%".
+ *
+ * Limites: uma fonte só para a barra, a tela inicial e a página de Contas — o módulo de métricas
+ * (`dashboard/store.ts`, do agente do Consumo), que junta o cache do CLI e a medição ao vivo. A
+ * versão rica (`MiniLimitsLive`: origem, projeção, idade) quando há dado; senão `useEffectiveLimits`
+ * cai no cache do CLI que veio em `list_accounts`.
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { CircleCheck, CircleX, Loader2, Palette } from "lucide-react";
+import { CircleX, Loader2, TriangleAlert, UserRoundX } from "lucide-react";
 import type { CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { textSwap } from "../lib/motion";
-import { useApp } from "../stores/app";
-import { useTheme, useThemeDef } from "../stores/theme";
-import { identityLabel, limitWindow, type AccountView } from "../lib/types";
-import { pct } from "../lib/format";
+import { tabLabel, useApp } from "../stores/app";
+import { hasLogin, identityLabel, limitWindow, type AccountView } from "../lib/types";
+import { levelColor, pct, resetIn } from "../lib/format";
 import { Dot, GlowDot } from "../components/Badge";
 import { MiniLimits } from "../components/Meter";
 import { Tooltip } from "../components/Tooltip";
-import { compactLimits, MiniLimitsLive } from "../dashboard/MiniLimitsLive";
-import { useMetrics } from "../dashboard/store";
+import { MiniLimitsLive, willOverflow } from "../dashboard/MiniLimitsLive";
+import { useAccountLimits, useEffectiveLimits, useMetrics } from "../dashboard/store";
 
-/** Resumo de limite de uma conta que não é a ativa, a partir do cache do CLI (reserva). */
-function compact(a: AccountView): string {
-  const f = limitWindow(a.limits, "five_hour")?.percent;
-  const w = limitWindow(a.limits, "seven_day")?.percent;
-  if (f != null && w != null) return `5h ${pct(f)} · sem ${pct(w)}`;
-  if (f != null) return `5h ${pct(f)}`;
-  if (w != null) return `sem ${pct(w)}`;
-  return "—";
+/** Uma conta que NÃO é a da aba ativa: bolinha, nome (se couber) e o percentual. */
+function OtherAccount({ a }: { a: AccountView }) {
+  const open = useApp((s) => s.open);
+  const eff = useEffectiveLimits(a.id, a.limits);
+  const rico = useAccountLimits(a.id);
+  const agora = useMetrics((s) => s.now);
+  const f = limitWindow(eff, "five_hour");
+  const w = limitWindow(eff, "seven_day");
+  const pior = Math.max(f?.percent ?? -1, w?.percent ?? -1);
+  const logado = hasLogin(a);
+  const estoura = willOverflow(rico, agora);
+
+  const dica = [
+    `${a.name} · ${identityLabel(a)}`,
+    !logado ? "Sem login: use “Fazer login” na página Contas." : null,
+    f ? `Sessão (5h): ${pct(f.percent)} · ${resetIn(f.resets_at)}` : null,
+    w ? `Semanal: ${pct(w.percent)} · ${resetIn(w.resets_at)}` : null,
+    logado && !f && !w ? "Limite ainda não medido: aparece depois da primeira conversa nesta conta." : null,
+    estoura ? "No ritmo atual, estoura antes do reset." : null,
+    "Clique para abrir Consumo",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return (
+    <Tooltip content={dica}>
+      <button
+        type="button"
+        onClick={() => open(logado ? { kind: "usage" } : { kind: "accounts" })}
+        aria-label={dica.split("\n").join(". ")}
+        className="flex cursor-pointer items-center gap-1.5 rounded-xs px-1 py-0.5 transition-colors hover:bg-row-hover"
+      >
+        <Dot color={a.color} size={8} />
+        <span className="hidden text-fg-2 @min-[1180px]:inline">{a.name}</span>
+        {!logado ? (
+          <UserRoundX size={12} className="text-warn-text" aria-hidden />
+        ) : pior >= 0 ? (
+          <>
+            {/* Larga: 5h e semanal. Média: só o pior dos dois, que é o que limita. */}
+            <span className="tabular hidden text-muted @min-[1180px]:inline">
+              {[f && `5h ${pct(f.percent)}`, w && `sem ${pct(w.percent)}`].filter(Boolean).join(" · ")}
+            </span>
+            <span className="tabular @min-[1180px]:hidden" style={{ color: pior >= 75 ? levelColor(pior) : "var(--text-3)" }}>
+              {pct(pior)}
+            </span>
+          </>
+        ) : null}
+        {estoura && <TriangleAlert size={11} strokeWidth={2.5} className="text-danger-text" aria-hidden />}
+      </button>
+    </Tooltip>
+  );
 }
 
 export function StatusBar() {
@@ -44,101 +91,101 @@ export function StatusBar() {
   const config = useApp((s) => s.config);
   const tabs = useApp((s) => s.tabs);
   const busy = useApp((s) => s.busy);
+  const colorOf = useApp((s) => s.colorOf);
   const activeAccount = useApp((s) => s.activeAccount());
-  const open = useApp((s) => s.open);
-  const tema = useThemeDef();
-  const fx = useTheme((s) => s.fx);
-  const backdrop = useTheme((s) => s.backdrop);
-  // Limites do módulo de métricas (projeção + origem). Vazio até a primeira resposta.
-  const ricos = useMetrics((s) => s.limits);
+  const setActive = useApp((s) => s.setActive);
 
   const atualId = activeAccount ?? config?.default_account ?? null;
   const atual = accounts.find((a) => a.id === atualId);
   const outras = accounts.filter((a) => a.id !== atual?.id);
-  const chats = tabs.filter((t) => t.kind.kind === "chat").length;
-  const gerando = busy.size;
+  const gerando = tabs.filter((t) => busy.has(t.id));
 
   return (
     <footer
-      className="glass-chrome relative z-20 flex h-[var(--h-statusbar)] shrink-0 items-center gap-3.5 overflow-hidden border-t border-line px-3 text-xs whitespace-nowrap"
+      className="glass-chrome @container relative z-20 flex h-[var(--h-statusbar)] shrink-0 items-center gap-3 overflow-hidden border-t border-line px-2.5 text-xs whitespace-nowrap"
       style={{ borderBottomLeftRadius: "var(--r-window)", borderBottomRightRadius: "var(--r-window)" }}
     >
       {/* Conta em foco. O acento dela vale para este trecho. */}
-      {atual && (
-        <span className="flex min-w-0 items-center gap-2" style={{ "--acc": atual.color } as CSSProperties}>
-          <GlowDot color={atual.color} />
-          <strong className="font-semibold text-fg">{atual.name}</strong>
-          <span className="ellipsis max-w-[220px] text-muted">{identityLabel(atual)}</span>
-        </span>
-      )}
-      {atual && (
-        <button type="button" className="cursor-pointer" title="Clique para abrir Consumo" onClick={() => open({ kind: "usage" })}>
-          {/* Versão rica quando o módulo de métricas já tem dado desta conta; senão, o cache. */}
-          {ricos.find((l) => l.account === atual.id)?.has_data ? (
-            <MiniLimitsLive account={atual.id} />
-          ) : (
-            <MiniLimits limits={atual.limits} />
-          )}
-        </button>
-      )}
+      {atual && <ActiveAccount a={atual} isTabAccount={!!activeAccount} />}
 
-      {/* Estado da sessão: quantas abas estão gerando agora. */}
+      {/* Estado da sessão: quantas abas estão gerando agora. Clique vai para a (primeira) aba. */}
       <AnimatePresence>
-        {gerando > 0 && (
-          <motion.span
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={textSwap}
-            className="flex items-center gap-1.5 text-accent-text"
-          >
-            <Loader2 size={12} className="animate-spin" />
-            {gerando === 1 ? "gerando resposta…" : `${gerando} respostas em andamento`}
+        {gerando.length > 0 && (
+          <motion.span initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={textSwap} className="flex">
+            <Tooltip content={gerando.map((t) => tabLabel(t.kind, colorOf).title).join("\n") + "\nClique para ir à aba"}>
+              <button
+                type="button"
+                onClick={() => setActive(gerando[0]!.id)}
+                className="flex cursor-pointer items-center gap-1.5 rounded-xs px-1 py-0.5 text-accent-text hover:bg-row-hover"
+              >
+                <Loader2 size={12} className="animate-spin" />
+                {gerando.length === 1 ? "gerando resposta…" : `${gerando.length} respostas em andamento`}
+              </button>
+            </Tooltip>
           </motion.span>
         )}
       </AnimatePresence>
 
-      <span className="flex-1" />
+      <span className="min-w-0 flex-1" />
 
-      {/* Outras contas, compactas. */}
-      {outras.map((a) => (
-        <Tooltip key={a.id} content={`${a.name} · ${identityLabel(a)}\nClique para abrir Consumo`}>
-          <button type="button" onClick={() => open({ kind: "usage" })} className="flex cursor-pointer items-center gap-1.5">
-            <Dot color={a.color} size={8} />
-            <span className="text-fg-2">{a.name}</span>
-            {/* Mesmo critério da conta ativa: o número do módulo de métricas, ou o do cache. */}
-            <span className="tabular text-muted">{compactLimits(ricos.find((l) => l.account === a.id)) ?? compact(a)}</span>
-          </button>
+      {/* `claude.exe`: só quando falta — aí é a informação mais importante da barra. */}
+      {config && !config.claude_exe && (
+        <Tooltip content={config.claude_exe_error ?? "O Claude Code não foi encontrado"}>
+          <span className="flex items-center gap-1 font-medium text-danger-text">
+            <CircleX size={12} />
+            claude.exe não encontrado
+          </span>
         </Tooltip>
-      ))}
+      )}
 
-      {chats > 0 && <span className="text-muted">{`${chats} aba(s) de chat`}</span>}
-
-      {/* `claude.exe`: é a informação mais importante da barra quando falta. */}
-      {config &&
-        (config.claude_exe ? (
-          <Tooltip content={config.claude_exe}>
-            <span className="flex items-center gap-1 text-muted">
-              <CircleCheck size={12} className="text-ok-text" />
-              claude
-            </span>
-          </Tooltip>
-        ) : (
-          <Tooltip content={config.claude_exe_error ?? "O Claude Code não foi encontrado"}>
-            <span className="flex items-center gap-1 text-danger-text">
-              <CircleX size={12} />
-              claude.exe não encontrado
-            </span>
-          </Tooltip>
-        ))}
-
-      {/* Tema em vigor: atalho de leitura (quem troca é o seletor da barra de título). */}
-      <Tooltip content={`Tema ${tema.name} · efeitos ${fx === "full" ? "completos" : fx === "subtle" ? "sutis" : "desligados"} · janela ${backdrop === "none" ? "sem vidro" : backdrop}`}>
-        <span className={cn("flex items-center gap-1 text-muted")}>
-          <Palette size={12} />
-          {tema.name}
+      {/* Outras contas, compactas. Somem na barra estreita (a da aba ativa fica). */}
+      {outras.length > 0 && (
+        <span className="hidden items-center gap-1 @min-[700px]:flex" aria-label="Outras contas">
+          {outras.map((a) => (
+            <OtherAccount key={a.id} a={a} />
+          ))}
         </span>
-      </Tooltip>
+      )}
     </footer>
+  );
+}
+
+/** A conta da aba ativa (ou a padrão): nome + limites ricos. */
+function ActiveAccount({ a, isTabAccount }: { a: AccountView; isTabAccount: boolean }) {
+  const open = useApp((s) => s.open);
+  const eff = useEffectiveLimits(a.id, a.limits);
+  const logado = hasLogin(a);
+  return (
+    <span className="flex min-w-0 shrink-0 items-center gap-2.5" style={{ "--acc": a.color } as CSSProperties}>
+      <Tooltip content={`${a.name} · ${identityLabel(a)}\n${isTabAccount ? "Conta da aba ativa" : "Conta padrão (nenhuma conversa em foco)"}\nClique para abrir Contas`}>
+        <button
+          type="button"
+          onClick={() => open({ kind: "accounts" })}
+          className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-xs px-1 py-0.5 hover:bg-row-hover"
+        >
+          <GlowDot color={a.color} />
+          <strong className="ellipsis max-w-[160px] font-semibold text-fg">{a.name}</strong>
+        </button>
+      </Tooltip>
+      {!logado ? (
+        <button
+          type="button"
+          onClick={() => open({ kind: "accounts" })}
+          className="flex cursor-pointer items-center gap-1 rounded-xs px-1 py-0.5 text-warn-text hover:bg-row-hover"
+        >
+          <UserRoundX size={12} />
+          sem login
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={cn("flex cursor-pointer items-center rounded-xs px-1 py-0.5 hover:bg-row-hover")}
+          aria-label="Limites da conta — abrir Consumo"
+          onClick={() => open({ kind: "usage" })}
+        >
+          <MiniLimitsLive account={a.id} fallback={<MiniLimits limits={eff} />} />
+        </button>
+      )}
+    </span>
   );
 }

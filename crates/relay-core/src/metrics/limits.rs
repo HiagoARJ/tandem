@@ -148,13 +148,26 @@ pub fn read(acc: &Account) -> Option<Limits> {
 
 /// Grava os % atuais como snapshot (para histórico e cálculo de ritmo).
 pub fn snapshot(store: &Store, l: &Limits) -> Result<()> {
+    snapshot_as(store, l, LimitSource::Cache)
+}
+
+/// Grava o snapshot dizendo **de onde ele veio**.
+///
+/// A origem precisa ficar no banco porque, sem ela, [`effective`] não tinha como saber: ela
+/// marcava como `live` todo snapshot mais novo que o cache do CLI. Enquanto o cache existia isso
+/// coincidia com a verdade — só um `rate_limit_event` produz medição mais nova que ele. Mas o CLI
+/// **apaga** o `cachedUsageUtilization` (visto no `.claude.json` da conta pessoal), e aí o
+/// `fetched_ms` de referência vira 0: o snapshot que tinha sido lido do próprio cache de manhã
+/// passava a ser "mais novo que o cache" e aparecia na barra de status com o ponto de **ao vivo**,
+/// horas depois.
+pub fn snapshot_as(store: &Store, l: &Limits, source: LimitSource) -> Result<()> {
     if l.other_identity || l.fetched_ms == 0 {
         return Ok(());
     }
     for w in &l.windows {
         store.conn.execute(
-            "INSERT OR IGNORE INTO limit_snapshots(account, fetched_ms, kind, percent, resets_at) VALUES (?1,?2,?3,?4,?5)",
-            params![l.account, l.fetched_ms, w.kind, w.percent, w.resets_at],
+            "INSERT OR IGNORE INTO limit_snapshots(account, fetched_ms, kind, percent, resets_at, source) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![l.account, l.fetched_ms, w.kind, w.percent, w.resets_at, source.as_str()],
         )?;
     }
     Ok(())
@@ -260,7 +273,7 @@ pub fn save_live(store: &Store, prev: Option<&Limits>, l: &Limits) -> Result<boo
     if same {
         return Ok(false);
     }
-    snapshot(store, l)?;
+    snapshot_as(store, l, LimitSource::Live)?;
     Ok(true)
 }
 
@@ -268,9 +281,9 @@ pub fn save_live(store: &Store, prev: Option<&Limits>, l: &Limits) -> Result<boo
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitSource {
-    /// `cachedUsageUtilization` do `.claude.json`.
+    /// `cachedUsageUtilization` do `.claude.json` — lido agora ou gravado antes como snapshot.
     Cache,
-    /// Snapshot mais novo que o cache (veio de um `rate_limit_event`).
+    /// Veio de um `rate_limit_event` de uma conversa (snapshot gravado com `source = 'live'`).
     Live,
 }
 
@@ -279,6 +292,24 @@ impl LimitSource {
         match self {
             LimitSource::Cache => "cache do CLI",
             LimitSource::Live => "ao vivo",
+        }
+    }
+
+    /// Como fica gravado em `limit_snapshots.source`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LimitSource::Cache => "cache",
+            LimitSource::Live => "live",
+        }
+    }
+
+    /// Leitura da coluna. `NULL` (linha anterior à coluna) e valor desconhecido viram `Cache`:
+    /// é o rótulo que não promete frescor nenhum, então errar para esse lado não engana ninguém.
+    pub fn from_column(v: Option<&str>) -> Self {
+        if v == Some("live") {
+            LimitSource::Live
+        } else {
+            LimitSource::Cache
         }
     }
 }
@@ -305,13 +336,19 @@ pub fn effective(store: &Store, acc: &Account, live: Option<&Limits>) -> Result<
     }
     let mut l = canonicalize(store, l);
     let mut meta: Vec<(i64, LimitSource)> = l.windows.iter().map(|_| (l.fetched_ms, LimitSource::Cache)).collect();
-    let mut st = store.conn.prepare_cached("SELECT kind, percent, resets_at, MAX(fetched_ms) FROM limit_snapshots WHERE account=?1 GROUP BY kind")?;
-    let rows: Vec<(String, f64, Option<String>, i64)> =
-        st.query_map(params![acc.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
-    for (kind, pct, reset, ms) in rows {
+    // Com `MAX()`, o SQLite garante que as colunas soltas (`percent`, `resets_at`, `source`) vêm
+    // da MESMA linha do máximo — é o que faz o snapshot mais novo de cada tipo vir inteiro.
+    let mut st =
+        store.conn.prepare_cached("SELECT kind, percent, resets_at, MAX(fetched_ms), source FROM limit_snapshots WHERE account=?1 GROUP BY kind")?;
+    let rows: Vec<(String, f64, Option<String>, i64, Option<String>)> =
+        st.query_map(params![acc.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (kind, pct, reset, ms, source) in rows {
         if ms <= l.fetched_ms {
             continue;
         }
+        // A origem é a que foi GRAVADA com o snapshot, não "é mais novo que o cache, logo é ao
+        // vivo" — essa dedução quebrava quando o CLI apagava o cache (ver `snapshot_as`).
+        let source = LimitSource::from_column(source.as_deref());
         let sev = live.and_then(|x| x.windows.iter().find(|w| w.kind == kind && w.resets_at == reset)).and_then(|w| w.severity.clone());
         match l.windows.iter().position(|w| w.kind == kind) {
             Some(i) => {
@@ -321,12 +358,12 @@ pub fn effective(store: &Store, acc: &Account, live: Option<&Limits>) -> Result<
                 }
                 w.percent = pct;
                 w.resets_at = reset;
-                meta[i] = (ms, LimitSource::Live);
+                meta[i] = (ms, source);
             }
             None => {
                 let (label, _, hours) = kind_info(&kind);
                 l.windows.push(Window { kind, label, percent: pct, resets_at: reset, severity: sev, hours });
-                meta.push((ms, LimitSource::Live));
+                meta.push((ms, source));
             }
         }
     }
@@ -575,6 +612,80 @@ mod tests {
         let alerts = new_alerts(&store, &parse("p", &sample(80.0, 5)).unwrap(), &[50, 75, 90]).unwrap();
         assert_eq!(alerts.iter().map(|a| a.1).collect::<Vec<_>>(), vec![75, 75]);
         assert!(new_alerts(&store, &parse("p", &sample(80.0, 6)).unwrap(), &[50, 75, 90]).unwrap().is_empty());
+    }
+
+    /// Conta numa pasta temporária. `config_dir` fora de `~/.claude` faz o `.claude.json` ser
+    /// lido de DENTRO da pasta temporária — o teste nunca encosta no `~/.claude.json` real.
+    fn temp_account(dir: &std::path::Path) -> Account {
+        Account { id: "p".into(), name: "P".into(), config_dir: dir.to_string_lossy().into_owned(), color: "#000".into(), default_model: None }
+    }
+
+    /// O bug de "sem dados de limite", na parte do backend: o CLI apagou o
+    /// `cachedUsageUtilization` do `.claude.json`. O dado ainda existe (nos snapshots), mas tem
+    /// que continuar dizendo que veio do CACHE — antes ele virava "ao vivo" e a barra de status
+    /// acendia o ponto verde num número de horas atrás.
+    #[test]
+    fn snapshot_keeps_its_origin_when_the_cli_drops_the_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let acc = temp_account(tmp.path());
+        assert!(!acc.is_default_location(), "o teste não pode ler o .claude.json real");
+        let file = acc.global_json();
+        let store = Store::memory().unwrap();
+
+        // 1. De manhã: o cache existe (20% na 5h) e o app grava o snapshot dele.
+        std::fs::write(&file, sample(20.0, 1_000_000).to_string()).unwrap();
+        let cache = read(&acc).unwrap();
+        snapshot(&store, &cache).unwrap();
+        let (_, meta) = effective(&store, &acc, None).unwrap().unwrap();
+        assert!(meta.iter().all(|(_, s)| *s == LimitSource::Cache), "com o cache presente, tudo é cache");
+
+        // 2. O CLI regrava o `.claude.json` SEM o `cachedUsageUtilization`.
+        std::fs::write(&file, json!({"oauthAccount": {"accountUuid": "acc-1"}}).to_string()).unwrap();
+        assert!(read(&acc).is_none(), "o cache sumiu");
+        let (l, meta) = effective(&store, &acc, None).unwrap().expect("o dado tem que continuar existindo pelos snapshots");
+        assert_eq!(l.windows.len(), 2, "5h e semanal continuam disponíveis");
+        assert!(
+            meta.iter().all(|(_, s)| *s == LimitSource::Cache),
+            "um snapshot que veio do cache não pode virar 'ao vivo' só porque o cache sumiu: {meta:?}"
+        );
+
+        // 3. Chega um `rate_limit_event`: só a janela que ele trouxe vira ao vivo.
+        let mut live = cache.clone();
+        live.fetched_ms = 2_000_000;
+        live.windows.retain(|w| w.kind == "five_hour");
+        live.windows[0].percent = 41.0;
+        assert!(save_live(&store, None, &live).unwrap());
+        let (l, meta) = effective(&store, &acc, None).unwrap().unwrap();
+        let por_tipo: Vec<(&str, f64, LimitSource)> = l.windows.iter().zip(&meta).map(|(w, (_, s))| (w.kind.as_str(), w.percent, *s)).collect();
+        assert_eq!(
+            por_tipo,
+            vec![("five_hour", 41.0, LimitSource::Live), ("seven_day", 87.0, LimitSource::Cache)],
+            "a 5h é a medição ao vivo nova; a semanal ainda é o snapshot do cache"
+        );
+    }
+
+    /// Banco criado antes da coluna `source`: abre sem erro, ganha a coluna, e as linhas
+    /// antigas (`NULL`) são lidas como cache — o rótulo que não promete frescor.
+    #[test]
+    fn old_snapshot_table_gets_the_source_column() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("state.db");
+        {
+            let c = rusqlite::Connection::open(&db).unwrap();
+            c.execute_batch(
+                "CREATE TABLE limit_snapshots (account TEXT NOT NULL, fetched_ms INTEGER NOT NULL, kind TEXT NOT NULL,
+                 percent REAL NOT NULL, resets_at TEXT, PRIMARY KEY (account, fetched_ms, kind));
+                 INSERT INTO limit_snapshots VALUES ('p', 5, 'five_hour', 33, NULL);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        let src: Option<String> = store.conn.query_row("SELECT source FROM limit_snapshots", [], |r| r.get(0)).unwrap();
+        assert_eq!(src, None, "linha antiga continua lá, sem origem");
+        assert_eq!(LimitSource::from_column(src.as_deref()), LimitSource::Cache);
+        // Abrir de novo não tenta acrescentar a coluna duas vezes.
+        drop(store);
+        Store::open(&db).unwrap();
     }
 
     #[test]

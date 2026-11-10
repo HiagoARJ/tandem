@@ -20,6 +20,7 @@
 //! A UI chama `chat_start` no primeiro envio (com `resume` quando a conversa já existe) e depois
 //! `chat_send`. `chat_close` encerra o processo da aba; ao fechar a janela, todos são encerrados.
 
+mod agents;
 mod diff;
 mod files;
 
@@ -40,6 +41,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+pub use agents::AgentsMap;
 pub use files::FileHit;
 
 /// Nomes dos eventos Tauri emitidos por este módulo.
@@ -1213,7 +1215,7 @@ pub async fn list_files(cwd: String, query: String, limit: Option<usize>) -> Cmd
 ///
 /// É a única porta de entrada para ler transcrição por caminho vindo do JS: sem isto, uma UI
 /// comprometida (ou um bug) poderia pedir qualquer arquivo do disco.
-fn checked_session_path(cfg: &Config, path: &str) -> anyhow::Result<PathBuf> {
+pub(crate) fn checked_session_path(cfg: &Config, path: &str) -> anyhow::Result<PathBuf> {
     let inside = cfg.accounts.iter().any(|a| paths::has_prefix(path, &a.projects_dir().to_string_lossy()));
     let p = PathBuf::from(path);
     if !inside || p.extension().is_none_or(|e| e != "jsonl") || path.contains("..") {
@@ -1479,6 +1481,14 @@ pub async fn chat_save_image<R: Runtime>(app: AppHandle<R>, media_type: String, 
     .await
 }
 
+/// Mapa de agentes da conversa: a raiz e os sub-agentes, com duração, tokens e modelo de cada
+/// um, lidos do disco (ver `commands/chat/agents.rs`). A UI completa com o estado AO VIVO que
+/// já recebe pelo `chat-event`.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn chat_agents_map<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<AgentsMap> {
+    blocking(move || agents::map_checked(&app, &path)).await
+}
+
 /// Encerra todos os processos (fechamento do app): fecha os stdins, espera um pouco e mata o resto.
 fn shutdown_all<R: Runtime>(app: &AppHandle<R>) {
     let lives: Vec<Arc<Live>> = state::lock(&chats(app).live).drain().map(|(_, l)| l).collect();
@@ -1534,6 +1544,7 @@ command_group!(
     chat_history,
     chat_message_images,
     chat_save_image,
+    chat_agents_map,
 );
 
 #[cfg(test)]

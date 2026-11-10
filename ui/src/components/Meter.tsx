@@ -124,6 +124,15 @@ function MiniLimit({ short, percent, tip }: { short: string; percent: number; ti
   );
 }
 
+/** Conta sem nenhuma medição de limite ainda (nem cache do CLI, nem evento ao vivo). */
+function SemMedicao() {
+  return (
+    <Tooltip content="Ainda não há medição de limite desta conta. Ela aparece depois da primeira resposta numa conversa desta conta.">
+      <span className="text-xs text-muted">limite ainda não medido</span>
+    </Tooltip>
+  );
+}
+
 /**
  * Mini-barras 5h / semanal a partir do `Limits` do cache do CLI (cartão de conta, tela inicial).
  *
@@ -131,7 +140,7 @@ function MiniLimit({ short, percent, tip }: { short: string; percent: number; ti
  * componente é o caminho simples, que não depende do módulo de métricas.
  */
 export function MiniLimits({ limits, className }: { limits: Limits | null | undefined; className?: string }) {
-  if (!limits) return <span className="text-xs text-muted">sem dados de limite</span>;
+  if (!limits) return <SemMedicao />;
   if (limits.other_identity) {
     return (
       <Tooltip content="O cache de limites é de outra conta. Abra uma conversa nesta conta para atualizar.">
@@ -150,7 +159,7 @@ export function MiniLimits({ limits, className }: { limits: Limits | null | unde
       { short: "sem", w: limitWindow(limits, "seven_day") },
     ] as const
   ).flatMap((x) => (x.w ? [{ short: x.short, w: x.w }] : []));
-  if (!itens.length) return <span className="text-xs text-muted">sem dados de limite</span>;
+  if (!itens.length) return <SemMedicao />;
   const idade = ageMs(limits.fetched_ms);
   return (
     <span className={cn("inline-flex items-center gap-3", className)}>

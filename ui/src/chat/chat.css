@@ -537,6 +537,28 @@ pre.code[data-lang]::before {
 }
 
 /* ---------------------------------------------------------------------------------------------
+   Sub-agente: a encomenda (prompt do `Agent`) e o relatório que volta
+   ---------------------------------------------------------------------------------------------
+   Os dois são markdown de verdade (o backend renderiza): nada de `<pre>` monoespaçado. O fio à
+   esquerda marca "texto de modelo, não da conversa" sem precisar de outra caixa dentro do
+   cartão — o rótulo em cima (`ToolOutput`) diz o que é com palavras.
+   --------------------------------------------------------------------------------------------- */
+
+.agent-prompt,
+.subagent-report {
+  border-left: 2px solid var(--acc-text);
+  padding: 2px 0 2px 10px;
+}
+
+/* O relatório fica no tamanho do texto da conversa (é para LER); a encomenda, menor e apagada. */
+.agent-prompt {
+  border-left-color: var(--line-strong);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+/* ---------------------------------------------------------------------------------------------
    Streaming: cauda crua + cursor
    ---------------------------------------------------------------------------------------------
    O backend renderiza o markdown de tempos em tempos; entre duas renderizações o resto do texto

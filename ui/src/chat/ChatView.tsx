@@ -23,7 +23,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, Bot, Folder, Hash, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { Bot, Folder, Hash, MessageSquare, Network, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { listen, events } from "../lib/tauri";
@@ -33,9 +33,12 @@ import { useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
 import { Button, IconButton } from "../components/Button";
 import { EmptyState } from "../components/Glass";
+import { Segmented } from "../components/controls";
 import { Tooltip } from "../components/Tooltip";
 import { Composer, focusComposer } from "./Composer";
 import { ChatCtx, useChat, useChatStore } from "./context";
+import { registrarLoja } from "./registry";
+import { AgentMap } from "../agents/AgentMap";
 import { thinkingIcon } from "./icons";
 import { ImageViewerProvider } from "./ImageViewer";
 import { PermissionPanel } from "./Permission";
@@ -62,6 +65,8 @@ export function ChatView({ tab, account, project, session }: ChatViewProps) {
   // Uma loja por montagem da aba. `useState` com inicializador: criar na renderização direto
   // geraria uma loja nova (e um `tab_id` novo no backend) a cada render.
   const [store] = useState<ChatStore>(() => createChat({ tab, account, project, session }));
+  // O Mapa de agentes em ABA SEPARADA não vê este contexto; ele acha a loja por aqui.
+  useEffect(() => registrarLoja(tab, store), [tab, store]);
   return (
     <ChatCtx.Provider value={store}>
       {/* O visualizador de imagem é por ABA: o `layoutId` da miniatura precisa do mesmo
@@ -88,8 +93,14 @@ function Corpo({ tab, account, project }: { tab: number; account: string; projec
   /** Em ref, e não em estado: muda a cada evento de rolagem e não deve re-renderizar nada. */
   const colado = useRef(true);
   const [mostrarIrAoFim, setMostrarIrAoFim] = useState(false);
+  /**
+   * As duas "abas" da conversa. As duas ficam MONTADAS e só a inativa é escondida: trocar para o
+   * mapa e voltar não pode perder a posição da rolagem nem o "colado no fim" da transcrição.
+   */
+  const [vista, setVista] = useState<"conversa" | "agentes">("conversa");
 
   const ativa = useApp((s) => s.active === tab);
+  const sessionPath = useChat((s) => s.sessionPath);
   const cor = useApp((s) => s.colorOf(account));
   const nomeConta = useApp((s) => s.account(account)?.name ?? account);
   const nomeProjeto = useMemo(() => project.split(/[\\/]/).filter(Boolean).pop() ?? project, [project]);
@@ -149,16 +160,40 @@ function Corpo({ tab, account, project }: { tab: number; account: string; projec
   return (
     <div
       ref={raiz}
+      // Âncora para quem precisa achar o composer DESTA aba (foco do cartão de decisão).
+      data-chat-raiz={tab}
       // `--acc` = cor da conta. Tudo abaixo herda (bolha, bordas, brilhos, cursor do streaming).
       style={{ "--acc": cor } as CSSProperties}
       className="layer flex h-full min-h-0 flex-col"
     >
-      <Cabecalho nomeConta={nomeConta} cor={cor} project={project} nomeProjeto={nomeProjeto} />
+      <Cabecalho nomeConta={nomeConta} cor={cor} project={project} nomeProjeto={nomeProjeto} vista={vista} onVista={setVista} />
       <Avisos />
 
-      {/* `relative` para o botão "ir para o fim" flutuar sobre o miolo. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={miolo} onScroll={aoRolar} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pb-8">
+        {/* Mapa de agentes: a segunda "aba" da conversa, com o estado AO VIVO desta loja. */}
+        <div className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-5", vista !== "agentes" && "hidden")}>
+          {vista === "agentes" && (
+            <AgentMap
+              store={store}
+              sessionPath={sessionPath}
+              account={account}
+              className="mx-auto max-w-[1000px]"
+              onAbrirAba={
+                sessionPath
+                  ? () => {
+                      const st = store.getState();
+                      useApp.getState().open({
+                        kind: "agents",
+                        target: { account, project, session: { id: st.sessionId ?? "", path: sessionPath, title: st.title } },
+                        chatTab: tab,
+                      });
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </div>
+        <div ref={miolo} onScroll={aoRolar} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pb-8", vista !== "conversa" && "hidden")}>
           <ErroDeCarga />
           <Vazio project={project} />
           <Lista />
@@ -170,35 +205,22 @@ function Corpo({ tab, account, project }: { tab: number; account: string; projec
           </div>
         </div>
 
-        <AnimatePresence>
-          {mostrarIrAoFim && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={pop}
-              className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
-            >
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={ArrowDown}
-                className="pointer-events-auto rounded-full"
-                onClick={() => {
-                  colado.current = true;
-                  setMostrarIrAoFim(false);
-                  rolarAoFim();
-                }}
-              >
-                Ir para o fim
-              </Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
 
       <AutoScroll onTick={seguirFim} />
-      <Composer />
+      {/* "Ir para o fim" mora na faixa de atividade do composer, FORA da área que rola: antes ele
+          flutuava sobre a conversa e cobria o texto da mensagem embaixo dele (auditoria, P1). */}
+      <Composer
+        irAoFim={
+          mostrarIrAoFim && vista === "conversa"
+            ? () => {
+                colado.current = true;
+                setMostrarIrAoFim(false);
+                rolarAoFim();
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -212,12 +234,23 @@ function Cabecalho({
   cor,
   project,
   nomeProjeto,
+  vista,
+  onVista,
 }: {
   nomeConta: string;
   cor: string;
   project: string;
   nomeProjeto: string;
+  vista: "conversa" | "agentes";
+  onVista: (v: "conversa" | "agentes") => void;
 }) {
+  /** Quantas chamadas `Agent`/`Task` a conversa tem. Número: não re-renderiza por token. */
+  const chamadas = useChat((s) => s.entries.reduce((n, e) => n + (e.item.kind === "tool" && (e.item.name === "Agent" || e.item.name === "Task") ? 1 : 0), 0));
+  // Sub-agente criado por OUTRO sub-agente não aparece como chamada na transcrição desta conversa,
+  // mas está na pasta `subagents/` (a lista da loja). O maior dos dois bate com o total do mapa.
+  const noDisco = useChat((s) => s.subagents.length);
+  const agentes = Math.max(chamadas, noDisco);
+  const agentesVivos = useChat((s) => Object.keys(s.subagentLive).length);
   const title = useChat((s) => s.title);
   const sessionId = useChat((s) => s.sessionId);
   const sessionPath = useChat((s) => s.sessionPath);
@@ -282,6 +315,31 @@ function Cabecalho({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        {/* As duas "abas" da conversa: a transcrição e o Mapa de agentes. A contagem é a mesma do
+            mapa, e o ponto pulsando avisa que há sub-agente rodando sem precisar abrir. */}
+        <Segmented
+          size="sm"
+          // Alvo de clique ≥24 px de altura (WCAG 2.5.8); o `sm` sozinho dá 20.
+          className="*:min-h-6"
+          ariaLabel="Ver a conversa ou o mapa de agentes"
+          value={vista}
+          onChange={onVista}
+          options={[
+            { value: "conversa", label: "Conversa", icon: MessageSquare },
+            {
+              value: "agentes",
+              icon: Network,
+              title: agentes ? `${agentes} agente(s) nesta conversa` : "Nenhum agente ainda",
+              label: (
+                <span className="flex items-center gap-1">
+                  Agentes
+                  {agentes > 0 && <span className="tabular rounded-xs bg-surface-4 px-1 text-2xs text-fg-2">{agentes}</span>}
+                  {agentesVivos > 0 && <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-acc" aria-label={`${agentesVivos} rodando`} />}
+                </span>
+              ),
+            },
+          ]}
+        />
         {estatisticas}
         <Tooltip
           content={
@@ -354,7 +412,7 @@ function Avisos() {
               <Button variant="secondary" size="xs" icon={RotateCcw} onClick={restart}>
                 Reiniciar
               </Button>
-              <Button variant="ghost" size="xs" onClick={dismissExit}>
+              <Button variant="subtle" size="xs" onClick={dismissExit}>
                 Dispensar
               </Button>
             </div>

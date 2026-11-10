@@ -56,8 +56,10 @@ type Janela = (typeof JANELAS)[number]["value"];
 export function PlanPanel({
   accounts,
   projects,
-  /** Projeto escolhido no filtro da página: este painel começa com ele. */
+  /** Projeto escolhido no filtro da página (ou o que mais consumiu): o painel começa com ele. */
   project,
+  /** `project` não foi o usuário quem escolheu: é o que mais consumiu no período. */
+  sugerido = false,
   period,
   nameOf,
   colorOf,
@@ -65,6 +67,7 @@ export function PlanPanel({
   accounts: { id: string; name: string }[];
   projects: Facet[];
   project: string;
+  sugerido?: boolean;
   period: string;
   nameOf: (a: string) => string;
   colorOf: (a: string) => string;
@@ -206,6 +209,12 @@ export function PlanPanel({
               </span>
             </span>
           </Notice>
+        )}
+
+        {/* O projeto foi escolhido PELA TELA (o que mais consumiu), não pelo usuário: dizer isso,
+            senão parece que o painel decidiu sozinho sem avisar. */}
+        {sugerido && proj === project && proj && (
+          <p className="text-xs text-muted">Mostrando o projeto que mais consumiu no período. Escolha outro acima.</p>
         )}
 
         {/* ---- A RESPOSTA ---- */}

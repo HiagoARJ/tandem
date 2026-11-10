@@ -494,7 +494,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
           case "subagent": {
             const d = ev.data;
             set((s) => {
-              const atual = s.subagentLive[d.parent] ?? { steps: [], count: 0, running: null, failed: false };
+              const atual = s.subagentLive[d.parent] ?? { steps: [], count: 0, running: null, failed: false, startedAt: Date.now() };
               const passo = { kind: d.kind, name: d.name, text: d.text, is_error: d.is_error };
               return {
                 subagentLive: {
@@ -504,6 +504,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
                     count: atual.count + 1,
                     running: d.kind === "tool" ? d.name : d.kind === "tool_result" ? null : atual.running,
                     failed: atual.failed || d.is_error,
+                    startedAt: atual.startedAt,
                   },
                 },
               };

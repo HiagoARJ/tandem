@@ -11,52 +11,68 @@
  * 2. **a projeção** — ritmo em %/h e a hora em que chega a 100%, com aviso quando vai estourar
  *    antes do reset (aí a barra de status mostra o triângulo, que é a única coisa que o usuário
  *    precisa ver sem abrir nada);
- * 3. **a idade do dado** — "desatualizado" quando passou de 5 min desde a última medição.
+ * 3. **a idade do dado** — um relógio quando passou de 5 min desde a última medição.
  *
- * Se o módulo de métricas ainda não respondeu, o componente devolve `null` e quem usa cai de
- * volta no caminho simples — a barra de status nunca fica vazia por causa daqui.
+ * Enquanto não há dado rico da conta, o componente desenha o `fallback` que quem usa passar (a
+ * barra de status passa o `<MiniLimits>` com o cache do CLI). Antes ele devolvia `null` e quem
+ * usava tinha que decidir sozinho qual dos dois montar — e foi essa decisão do lado de fora que
+ * escondeu o bug de "sem dados de limite": ver o comentário de `store.ts`.
+ *
+ * O componente **não** liga mais o hub de métricas: o hub sobe na importação de `store.ts`, no
+ * boot. Ligar daqui era justamente o que fazia ele nunca ligar.
  */
 
 import { Clock, TriangleAlert } from "lucide-react";
-import { useEffect } from "react";
+import type { ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { levelColor, resetIn } from "../lib/format";
 import { Meter } from "../components/Meter";
 import { Tooltip } from "../components/Tooltip";
 import * as fmt from "./fmt";
-import { projectionText, sourceText } from "./LimitCards";
-import { iniciarMetricsHub, useMetrics } from "./store";
+import { estadoJanela, sourceText } from "./LimitCards";
+import { useAccountLimits, useMetrics } from "./store";
 import { findWindow, type AccountLimits, type WindowView } from "./types";
 
-/** Uma mini-barra: rótulo curto, barra, % e o ponto de "ao vivo". */
+/**
+ * Uma mini-barra: rótulo curto, barra, % e o ponto de "ao vivo".
+ *
+ * O estado vem de `estadoJanela`, a MESMA função dos cartões do painel — cartão e barra não têm
+ * como discordar. Duas regras que a auditoria trouxe:
+ * - **janela expirada** mostra `5h —` com a trilha vazia, e não o % de uma janela que já acabou
+ *   (a barra mostrava `5h 48%` duas horas depois do reset);
+ * - **o ponto verde só acende com medição recente**: antes ele aparecia junto do relógio de
+ *   "desatualizado", e os dois juntos se contradiziam.
+ */
 function Mini({ w, agora }: { w: WindowView; agora: number }) {
-  const { texto, aviso } = projectionText(w, agora);
-  const expirada = w.projection?.expired ?? false;
+  const e = estadoJanela(w, agora);
+  const aviso = e.tom === "danger";
   return (
     <Tooltip
       content={
         <>
           <div className="font-semibold">
-            {w.label}: {fmt.pctOf(w.percent)}
+            {w.label}: {e.expirada ? "reiniciou" : fmt.pctOf(w.percent)}
           </div>
-          <div className="text-muted">{resetIn(w.resets_at)}</div>
+          <div className={cn("mt-0.5", aviso ? "font-medium text-danger-text" : "text-fg-2")}>{e.veredito}</div>
+          {!e.expirada && <div className="text-muted">{resetIn(w.resets_at)}</div>}
           <div className="text-muted">
             medido {fmt.when(w.measured_ms)} · {sourceText(w)}
           </div>
-          {texto && <div className={cn("mt-1", aviso && "font-medium text-danger-text")}>{texto}</div>}
+          {e.detalhe && <div className="text-muted">{e.detalhe}</div>}
         </>
       }
     >
-      <span className={cn("inline-flex items-center gap-1.5 text-xs", expirada && "opacity-55")}>
+      <span className={cn("inline-flex items-center gap-1.5 text-xs", e.expirada && "opacity-60")}>
         <span className="text-muted">{w.short}</span>
-        <Meter percent={w.percent} className="w-[54px] shrink-0" height={5} label={w.label} animated={false} />
-        <span className="tabular min-w-[30px]" style={{ color: w.percent >= 75 ? levelColor(w.percent) : undefined }}>
-          {fmt.pctOf(w.percent)}
-        </span>
-        {w.source === "live" && (
-          // Ponto aceso = o número é de agora. É a informação que a versão antiga não tinha.
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok-text" aria-label="ao vivo" />
+        {e.expirada ? (
+          <span className="h-[5px] w-[54px] shrink-0 rounded-full border border-dashed border-line-strong" aria-label={`${w.label}: reiniciou`} />
+        ) : (
+          <Meter percent={w.percent} className="w-[54px] shrink-0" height={5} label={w.label} animated={false} />
         )}
+        <span className="tabular min-w-[30px]" style={{ color: !e.expirada && w.percent >= 75 ? levelColor(w.percent) : undefined }}>
+          {e.expirada ? "—" : fmt.pctOf(w.percent)}
+        </span>
+        {e.fresca && w.source === "live" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok-text" aria-label="ao vivo" />}
         {aviso && <TriangleAlert size={11} strokeWidth={2.5} className="shrink-0 text-danger-text" aria-label="vai estourar antes do reset" />}
       </span>
     </Tooltip>
@@ -64,22 +80,21 @@ function Mini({ w, agora }: { w: WindowView; agora: number }) {
 }
 
 /**
- * Mini-barras de uma conta. `null` enquanto o módulo de métricas não tiver dado dessa conta.
+ * Mini-barras de uma conta, a partir da medição do módulo de métricas.
  *
- * Também é quem **liga o hub de métricas**: a barra de status fica montada enquanto a janela
- * existe, então é o lugar natural para a assinatura dos eventos começar, sem mexer no `App.tsx`.
+ * `fallback` é desenhado enquanto não há dado rico desta conta (a primeira leitura ainda não
+ * voltou, ou a conta nunca foi medida). Sem `fallback`, nada é desenhado — mesmo comportamento
+ * de antes.
  */
-export function MiniLimitsLive({ account, className }: { account: string; className?: string }) {
-  useEffect(() => iniciarMetricsHub(), []);
-  const limites = useMetrics((s) => s.limits);
+export function MiniLimitsLive({ account, className, fallback = null }: { account: string; className?: string; fallback?: ReactNode }) {
+  const l = useAccountLimits(account);
   const agora = useMetrics((s) => s.now);
-  const l: AccountLimits | undefined = limites.find((x) => x.account === account);
 
-  if (!l || !l.has_data) return null;
+  if (!l) return <>{fallback}</>;
 
   // Só 5h e semanal na barra de status: as semanais por modelo não caberiam, e estão no painel.
   const itens = [findWindow(l, "five_hour"), findWindow(l, "seven_day")].filter((w): w is WindowView => !!w);
-  if (!itens.length) return null;
+  if (!itens.length) return <>{fallback}</>;
 
   return (
     <span className={cn("inline-flex items-center gap-3", className)}>
@@ -116,5 +131,6 @@ export function compactLimits(l: AccountLimits | undefined): string | null {
 
 /** A conta tem alguma janela projetada para estourar antes do reset? (ícone de aviso na barra) */
 export function willOverflow(l: AccountLimits | undefined, agora: number): boolean {
-  return !!l?.windows.some((w) => projectionText(w, agora).aviso);
+  // Mesma regra do cartão e da mini-barra: o veredito "danger" de `estadoJanela`.
+  return !!l?.windows.some((w) => estadoJanela(w, agora).tom === "danger");
 }

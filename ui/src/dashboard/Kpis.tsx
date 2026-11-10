@@ -20,13 +20,16 @@
  * - [`IdentityPanel`] — qual identidade do Claude realmente rodou (`Report.by_identity`).
  */
 
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   BadgeDollarSign,
   Boxes,
+  ChevronDown,
+  ChevronUp,
   CircleHelp,
   Database,
   DatabaseZap,
+  FlaskConical,
   Gauge,
   Globe,
   IdCard,
@@ -37,9 +40,9 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "../lib/cn";
-import { staggerCards } from "../lib/motion";
+import { collapseVariants, staggerCards } from "../lib/motion";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { CardHeader, GlassCard, Notice } from "../components/Glass";
@@ -242,12 +245,69 @@ function HeroNewTokens({ r }: { r: Report }) {
    Grade de KPIs
    ============================================================================================= */
 
+/**
+ * Os números do período.
+ *
+ * **Quatro em destaque, o resto recolhido.** A versão anterior tinha 12 cartões do mesmo peso —
+ * entrada, saída, thinking, escrita 5m, escrita 1h, leitura de cache, processado, buscas… — e o
+ * olho não tinha por onde começar (a auditoria achou "Buscas / fetches web 0 / 0" sozinho numa
+ * linha). O cartão herói de tokens novos já mostra a composição por tipo, então os cartões por
+ * tipo eram, em grande parte, repetição: foram para "Detalhe por tipo de token", fechado.
+ */
 export function Kpis({ r }: { r: Report }) {
+  const [detalhe, setDetalhe] = useState(false);
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5">
+      {/* `items-start`: sem ele os três cartões pequenos esticavam até a altura do herói e viravam
+          caixas altas e vazias ao lado dele. */}
+      <div className="grid min-w-0 items-start gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(158px,1fr))]">
+        <HeroNewTokens r={r} />
+        <Kpi label="Requisições" value={r.total.requests} icon={Repeat} tip={`${fmt.int(r.total.requests)} chamadas à API`} index={1} />
+        <Kpi label="Conversas" value={r.sessions} icon={MessageSquare} index={2} />
+        <KpiText
+          label="Acerto de cache"
+          value={fmt.ratio(r.cache_hit_ratio)}
+          icon={Gauge}
+          tip="leitura de cache ÷ (entrada + leitura de cache + escrita de cache)"
+          index={3}
+        />
+      </div>
+
+      <Button
+        size="xs"
+        variant="subtle"
+        icon={detalhe ? ChevronUp : ChevronDown}
+        aria-expanded={detalhe}
+        onClick={() => setDetalhe((v) => !v)}
+        className="self-start"
+      >
+        {detalhe ? "Esconder o detalhe por tipo de token" : "Detalhe por tipo de token"}
+      </Button>
+
+      <AnimatePresence initial={false}>
+        {detalhe && (
+          <motion.div
+            variants={collapseVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            transition={{ duration: 0.22 }}
+            className="overflow-hidden"
+          >
+            <KpisDetalhe r={r} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** Os cartões por tipo de token (antes ficavam todos à vista, com o mesmo peso do principal). */
+function KpisDetalhe({ r }: { r: Report }) {
   const t = r.total.tokens;
   const exato = (v: number) => `${fmt.int(v)} tokens`;
   return (
     <div className="grid min-w-0 gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(158px,1fr))]">
-      <HeroNewTokens r={r} />
       <Kpi label="Entrada" value={t.input} cat={1} tip={exato(t.input)} index={1} />
       <Kpi label="Saída" value={t.output} cat={2} tip={`${exato(t.output)} (inclui o thinking)`} index={2} />
       <Kpi label="Thinking" value={t.thinking} cat={3} tip={`${exato(t.thinking)} · é uma parte da saída, não soma por fora`} index={3} />
@@ -270,21 +330,12 @@ export function Kpis({ r }: { r: Report }) {
         tip="Tokens novos + leitura de cache. É o número grande e pouco informativo: serve para comparar volume, não para medir consumo de plano."
         index={7}
       />
-      <Kpi label="Requisições" value={r.total.requests} icon={Repeat} tip={`${fmt.int(r.total.requests)} chamadas à API`} index={8} />
-      <Kpi label="Conversas" value={r.sessions} icon={MessageSquare} index={9} />
-      <KpiText
-        label="Acerto de cache"
-        value={fmt.ratio(r.cache_hit_ratio)}
-        icon={Gauge}
-        tip="leitura de cache ÷ (entrada + leitura de cache + escrita de cache)"
-        index={10}
-      />
       <KpiText
         label="Buscas / fetches web"
         value={`${fmt.int(r.web_search)} / ${fmt.int(r.web_fetch)}`}
         icon={Globe}
         tip="Chamadas de WebSearch e de WebFetch no período."
-        index={11}
+        index={8}
       />
     </div>
   );
@@ -380,9 +431,12 @@ export function AttributionPanel({
   onDeclaredOnly: (v: boolean) => void;
 }) {
   const a = r.attribution;
-  const pct = a.declared_ratio * 100;
-  const tudoDeclarado = a.guessed_new_tokens === 0 && a.guessed_requests === 0;
+  // Sem uso nenhum, a fração é 0/0: antes isso virava "Todo o uso tem dono declarado — 100%",
+  // um parabéns por nada. Sem requisição, o painel diz que não há o que atribuir.
+  const semUso = a.declared_requests + a.guessed_requests === 0;
+  const tudoDeclarado = !semUso && a.guessed_new_tokens === 0 && a.guessed_requests === 0;
   const total = a.declared_new_tokens + a.guessed_new_tokens;
+  const pct = semUso ? 0 : a.declared_ratio * 100;
 
   return (
     <GlassCard level={2} className="flex min-w-0 flex-col" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
@@ -405,7 +459,7 @@ export function AttributionPanel({
         <div className="flex items-baseline justify-between gap-3 text-sm">
           <span className="text-fg-2">Tokens novos com dono declarado</span>
           <span className="tabular font-semibold" style={{ color: pct >= 99 ? "var(--ok-text)" : pct >= 80 ? "var(--warn-text)" : "var(--danger-text)" }}>
-            {fmt.ratio(a.declared_ratio)}
+            {semUso ? "—" : fmt.ratio(a.declared_ratio)}
           </span>
         </div>
         {/* Cor fixa por semântica (não a faixa de uso): aqui 100% é BOM, e `levelColor` acenderia
@@ -417,7 +471,9 @@ export function AttributionPanel({
           label="Fração declarada"
         />
 
-        {tudoDeclarado ? (
+        {semUso ? (
+          <Notice tone="info">Sem uso neste recorte: não há o que atribuir.</Notice>
+        ) : tudoDeclarado ? (
           <Notice tone="ok">Todo o uso deste período tem dono declarado na transcrição. Nenhum número aqui é palpite.</Notice>
         ) : (
           <Notice tone="warn">
@@ -440,7 +496,10 @@ export function AttributionPanel({
             </span>
           </span>
           <span className="flex flex-col">
-            <span className="text-muted">Palpite pela pasta</span>
+            <span className="inline-flex items-center gap-1 text-muted">
+              <FlaskConical size={11} className="shrink-0" aria-label="estimativa" />
+              Palpite pela pasta
+            </span>
             <span className="tabular text-fg-2">
               {fmt.compact(a.guessed_new_tokens)} · {fmt.int(a.guessed_requests)} req.
             </span>
@@ -498,7 +557,11 @@ export function CostPanel({ r }: { r: Report }) {
         icon={BadgeDollarSign}
         title="Custo equivalente"
         subtitle="A assinatura não cobra por token: isto é só a referência de quanto o mesmo volume custaria na API"
-        actions={<Badge tone={tom}>{costSourceLabel(c.source)}</Badge>}
+        actions={
+          <Badge tone={tom} icon={c.source === "official" ? undefined : FlaskConical}>
+            {costSourceLabel(c.source)}
+          </Badge>
+        }
       />
       <div className="flex min-w-0 flex-col gap-2.5 px-4 pb-4">
         <div className="flex items-baseline gap-2">
@@ -538,6 +601,7 @@ export function CostPanel({ r }: { r: Report }) {
             <span className="flex min-w-0 cursor-help flex-col">
               <span className="inline-flex items-center gap-1.5 text-xs text-muted">
                 <span className="h-2 w-2 rounded-[2px]" style={{ background: "var(--warn-text)" }} aria-hidden />
+                <FlaskConical size={11} className="shrink-0" aria-label="estimativa" />
                 Estimado (preços)
               </span>
               <span className="tabular font-semibold">{fmt.usd(c.estimated_usd)}</span>
@@ -594,7 +658,9 @@ export function IdentityPanel({ r, nameOf }: { r: Report; nameOf: (a: string) =>
                   <span className="ellipsis">{id.label || "identidade não configurada"}</span>
                   {!id.declared && (
                     <Tooltip content="Esta linha não veio de dono declarado: é o palpite pela pasta.">
-                      <Badge tone="warn">estimada</Badge>
+                      <Badge tone="warn" icon={FlaskConical}>
+                        estimada
+                      </Badge>
                     </Tooltip>
                   )}
                 </span>

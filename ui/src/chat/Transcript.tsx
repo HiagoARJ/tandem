@@ -32,7 +32,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronRight, CircleCheck, CircleX, Clock, ExternalLink, Image as ImageIcon, Loader2, MessageSquare, TriangleAlert } from "lucide-react";
+import { Bot, ChevronRight, CircleCheck, CircleX, Clock, ExternalLink, Image as ImageIcon, Loader2, MessageSquare, TriangleAlert } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import { fullTime, relTime } from "../lib/format";
@@ -47,6 +47,7 @@ import { useChat } from "./context";
 import { thinkingIcon, toolIcon, toolLabel } from "./icons";
 import { Thumb, type ChatImage } from "./ImageViewer";
 import type { Entry, ImageData } from "./types";
+import { tipoDaEntrada } from "../agents/useAgentsMap";
 
 /** Quantos itens aparecem de início (os mais recentes). Ver a decisão no topo do arquivo. */
 const INICIAL = 200;
@@ -137,6 +138,7 @@ function Disclosure({
   open,
   onToggle,
   summary,
+  acoes,
   children,
   tone,
   className,
@@ -144,25 +146,33 @@ function Disclosure({
   open: boolean;
   onToggle: () => void;
   summary: React.ReactNode;
+  /**
+   * Botões que moram NA LINHA do resumo mas FORA do botão que abre e fecha (botão dentro de
+   * botão é HTML inválido, e o clique abriria o cartão junto). Ex.: "Transcrição" no `Agent`.
+   */
+  acoes?: React.ReactNode;
   children: React.ReactNode;
   tone?: "error";
   className?: string;
 }) {
   return (
     <div className={cn("overflow-hidden rounded-lg border bg-surface-2", tone === "error" ? "border-danger-text/40" : "border-line", className)}>
-      <motion.button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        whileTap={tap}
-        transition={snappy}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-row-hover"
-      >
-        <motion.span animate={{ rotate: open ? 90 : 0 }} transition={snappy} className="flex shrink-0 text-muted">
-          <ChevronRight size={13} />
-        </motion.span>
-        {summary}
-      </motion.button>
+      <div className="flex min-w-0 items-center">
+        <motion.button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          whileTap={tap}
+          transition={snappy}
+          className="flex min-h-8 w-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-row-hover"
+        >
+          <motion.span animate={{ rotate: open ? 90 : 0 }} transition={snappy} className="flex shrink-0 text-muted">
+            <ChevronRight size={13} />
+          </motion.span>
+          {summary}
+        </motion.button>
+        {acoes && <div className="flex shrink-0 items-center gap-1.5 pr-2 pl-1">{acoes}</div>}
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div variants={collapseVariants} initial="initial" animate="animate" exit="exit" transition={reflow} className="overflow-hidden">
@@ -269,6 +279,13 @@ function MessageImages({
    ============================================================================================= */
 
 function ToolOutput({ r, toolUseId, readOnly }: { r: ToolResult; toolUseId: string; readOnly?: boolean }) {
+  /**
+   * Relatório de sub-agente: o backend tirou a moldura em inglês do harness e renderizou o
+   * markdown (`transcript.rs`, `tool_result_html`). Quem passa a dizer "isto é saída de modelo,
+   * não é você falando" é o RÓTULO aqui — a moldura existia para isso, e essa informação não pode
+   * sumir junto com ela.
+   */
+  const relatorio = r.html.includes('class="prose subagent-report"');
   const longo = r.html.length > CORTE_CHARS || (r.html.match(/\n/g)?.length ?? 0) > CORTE_LINHAS;
   const [aberto, setAberto] = useState(false);
   const cortado = longo && !aberto;
@@ -277,12 +294,19 @@ function ToolOutput({ r, toolUseId, readOnly }: { r: ToolResult; toolUseId: stri
   const temTexto = r.html.trim().length > 0;
   return (
     <div className="flex flex-col gap-1">
-      {temTexto && (
-        <div className={cn("text-2xs tracking-wide uppercase", r.is_error ? "text-danger-text" : "text-muted")}>{r.is_error ? "erro" : "resultado"}</div>
-      )}
+      {temTexto &&
+        (relatorio ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs">
+            <Bot size={12} className={cn("shrink-0", r.is_error ? "text-danger-text" : "text-acc-text")} aria-hidden />
+            <span className={cn("font-semibold", r.is_error ? "text-danger-text" : "text-fg-2")}>Relatório do sub-agente</span>
+            <span className="text-muted">· saída de modelo, não é mensagem sua</span>
+          </div>
+        ) : (
+          <div className={cn("text-2xs tracking-wide uppercase", r.is_error ? "text-danger-text" : "text-muted")}>{r.is_error ? "erro" : "resultado"}</div>
+        ))}
       {temTexto && (
         <div className="relative">
-          <div className={cn("min-w-0", cortado && "max-h-[210px] overflow-hidden")} dangerouslySetInnerHTML={{ __html: r.html }} />
+          <div className={cn("min-w-0", cortado && (relatorio ? "max-h-[320px] overflow-hidden" : "max-h-[210px] overflow-hidden"))} dangerouslySetInnerHTML={{ __html: r.html }} />
           {/* Esfumaçado no corte: deixa claro que tem mais texto embaixo. */}
           {cortado && (
             <div
@@ -294,7 +318,7 @@ function ToolOutput({ r, toolUseId, readOnly }: { r: ToolResult; toolUseId: stri
         </div>
       )}
       {longo && temTexto && (
-        <button type="button" onClick={() => setAberto((v) => !v)} className="press self-start text-xs text-accent-text hover:underline">
+        <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto} className="press min-h-6 self-start text-xs text-accent-text hover:underline">
           {aberto ? "ver menos" : "ver mais"}
         </button>
       )}
@@ -416,9 +440,32 @@ function SubagenteEmAndamento({ id }: { id: string }) {
    Card de ferramenta
    ============================================================================================= */
 
+/** Ferramentas cujo resumo é um CAMINHO de arquivo: o nome vem primeiro (ver `ResumoArquivo`). */
+const DE_ARQUIVO = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * Resumo de ferramenta de arquivo com o NOME primeiro e a pasta depois, apagada.
+ *
+ * Antes era o caminho inteiro numa linha com reticências no fim: a 900 px cabiam ~61 de 132
+ * caracteres e o que sumia era justamente o nome do arquivo (auditoria, P1). Agora o que corta é a
+ * pasta; o caminho completo continua no `title`.
+ */
+function ResumoArquivo({ caminho }: { caminho: string }) {
+  const corte = Math.max(caminho.lastIndexOf("/"), caminho.lastIndexOf("\\"));
+  const nome = corte >= 0 ? caminho.slice(corte + 1) : caminho;
+  const pasta = corte >= 0 ? caminho.slice(0, corte) : "";
+  return (
+    <span className="flex min-w-0 flex-1 items-baseline gap-1.5 font-mono text-xs" title={caminho}>
+      <span className="ellipsis max-w-full shrink-0 text-fg-2">{nome}</span>
+      {pasta && <span className="ellipsis min-w-0 flex-1 text-muted">{pasta}</span>}
+    </span>
+  );
+}
+
 function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; readOnly?: boolean }) {
   const { id, name, summary, input_html, result, ts } = item;
   const busy = useChat((s) => s.busy);
+  const open = useApp((s) => s.open);
   /**
    * O seletor devolve a LISTA INTEIRA (referência estável da loja) e o filtro vem depois, num
    * `useMemo`. Filtrar dentro do seletor devolveria um array novo a cada chamada, e o
@@ -434,39 +481,75 @@ function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; r
   const estado = !result ? "pendente" : result.is_error ? "erro" : "ok";
   const temDiff = input_html.includes('class="diff"');
   /**
-   * Diffs, listas de tarefas e cards com sub-agente começam ABERTOS: é o que mais interessa ver,
-   * e o link da transcrição do sub-agente ficaria escondido. O plano e as perguntas já aparecem
-   * no cartão de decisão, então o card deles começa fechado.
+   * ENTRADA SOB DEMANDA. O resumo humano vem primeiro; a entrada crua só quando pedida:
+   * - `Agent`/`Task`: o prompt (já em markdown, montado em `transcript.rs`) fica atrás de
+   *   "ver prompt" — é longo, e quem lê a conversa quer o resultado, não a encomenda;
+   * - ferramentas sem apresentação própria (`Read`, `Grep`, `Glob`, `WebFetch`, `Skill`, MCP…)
+   *   caem no JSON cru, que repete o resumo com chaves e aspas: fica atrás de "ver entrada".
+   * Se o resumo está vazio, o JSON é a única pista do que a ferramenta recebeu, e aparece direto.
    */
-  const [aberto, setAberto] = useState(temDiff || name === "TodoWrite" || meus.length > 0);
+  const agente = input_html.includes('class="agent-call"');
+  const tipoAgente = agente ? tipoDaEntrada(input_html) : "";
+  const jsonCru = input_html.includes('data-lang="json"');
+  const entradaSobDemanda = agente || (jsonCru && summary.trim() !== "");
+  const [verEntrada, setVerEntrada] = useState(false);
+  /**
+   * Diffs e listas de tarefas começam ABERTOS: é o que mais interessa ver. `Agent`/`Task` agora
+   * começam FECHADOS: o que importa (tipo, estado, passos ao vivo, o botão da transcrição) já
+   * está na linha do resumo, e dois sub-agentes abertos ocupavam duas telas e meia de rolagem
+   * (auditoria, P1). O plano e as perguntas já aparecem no cartão de decisão; fechados também.
+   */
+  const [aberto, setAberto] = useState(temDiff || name === "TodoWrite");
   const Icone = toolIcon(name);
+  const unico = meus.length === 1 ? meus[0]! : null;
+
+  /** Fora do botão do resumo (ver `Disclosure.acoes`). `secondary`, nunca `ghost`, em ação de cartão. */
+  let acoes: React.ReactNode = null;
+  if (unico) {
+    const label = subagentLabel(unico);
+    acoes = (
+      <Tooltip content={`${label}\n${unico.messages} linha(s) · ${(unico.size / 1_048_576).toFixed(1).replace(".", ",")} MB · ${unico.finished ? "terminou" : "em andamento"}`}>
+        <Button variant="secondary" size="xs" icon={ExternalLink} aria-label={`Abrir a transcrição de ${label}`} onClick={() => open({ kind: "subagent", ref: { path: unico.path, label } })}>
+          Transcrição
+        </Button>
+      </Tooltip>
+    );
+  } else if (meus.length > 1) {
+    acoes = <Badge tone="neutral">{meus.length} transcrições</Badge>;
+  }
 
   return (
     <Disclosure
       open={aberto}
       onToggle={() => setAberto((v) => !v)}
       tone={estado === "erro" ? "error" : undefined}
+      acoes={acoes}
       summary={
         <>
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-xs bg-surface-4 text-fg-2">
             <Icone size={12} />
           </span>
           <span className="shrink-0 font-mono text-xs font-semibold text-fg">{toolLabel(name)}</span>
-          <span className="ellipsis min-w-0 flex-1 font-mono text-xs text-muted" title={summary}>
-            {summary}
-          </span>
+          {tipoAgente && <Badge tone="acc">{tipoAgente}</Badge>}
+          {DE_ARQUIVO.has(name) && summary ? (
+            <ResumoArquivo caminho={summary} />
+          ) : (
+            <span className={cn("ellipsis min-w-0 flex-1 text-xs", agente ? "text-fg-2" : "font-mono text-muted")} title={summary}>
+              {summary}
+            </span>
+          )}
           {/* Legível de relance com o cartão fechado: dá para ver que o sub-agente está vivo. */}
           {temSubagenteVivo && !result && <SubagenteEmAndamento id={id} />}
           <Tooltip content={fullTime(ts)}>
             <span className="flex w-4 shrink-0 justify-center">
               {estado === "ok" ? (
-                <CircleCheck size={13} className="text-ok-text" />
+                <CircleCheck size={13} className="text-ok-text" aria-label="concluída" />
               ) : estado === "erro" ? (
-                <CircleX size={13} className="text-danger-text" />
+                <CircleX size={13} className="text-danger-text" aria-label="erro" />
               ) : busy ? (
-                <Loader2 size={13} className="animate-spin text-acc-text" />
+                <Loader2 size={13} className="animate-spin text-acc-text" aria-label="rodando" />
               ) : (
-                <Clock size={12} className="text-muted" />
+                <Clock size={12} className="text-muted" aria-label="sem resultado" />
               )}
             </span>
           </Tooltip>
@@ -475,9 +558,25 @@ function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; r
     >
       <div className="flex flex-col gap-1.5 px-2.5 pt-0.5 pb-2">
         {/* HTML do backend: comando realçado, diff da edição, lista de tarefas. Já sanitizado. */}
-        {input_html && <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />}
+        {input_html &&
+          (entradaSobDemanda ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setVerEntrada((v) => !v)}
+                aria-expanded={verEntrada}
+                className="press flex min-h-6 items-center gap-1 self-start text-xs text-accent-text hover:underline"
+              >
+                <ChevronRight size={12} className={cn("transition-transform", verEntrada && "rotate-90")} aria-hidden />
+                {agente ? (verEntrada ? "esconder o prompt" : "ver prompt") : verEntrada ? "esconder a entrada" : "ver entrada"}
+              </button>
+              {verEntrada && <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />}
+            </>
+          ) : (
+            <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />
+          ))}
         {temSubagenteVivo && !result && <SubagentLive id={id} />}
-        {meus.length > 0 && <SubagentLinks lista={meus} />}
+        {meus.length > 1 && <SubagentLinks lista={meus} />}
         {result && <ToolOutput r={result} toolUseId={id} readOnly={readOnly} />}
         {!result && !input_html && <div className="text-xs text-muted">preparando…</div>}
       </div>

@@ -75,6 +75,54 @@ function useShortcuts(requestId: string, handler: (e: KeyboardEvent) => boolean)
   }, [requestId, store]);
 }
 
+/**
+ * Foco do cartão de decisão.
+ *
+ * Problema da auditoria (P0): o cartão aparecia com o foco no composer; Tab andava PARA FRENTE
+ * (barra de status) e nunca chegava ao cartão, que fica acima; e os atalhos 1/2/3 não valem
+ * dentro de campo de texto. Só com teclado não dava para responder.
+ *
+ * - **Ao aparecer**, o foco vai para o elemento `[data-foco-inicial]` do cartão — mas só se
+ *   isso não rouba nada: a aba é a ativa, o cartão é o primeiro da fila e o foco está solto ou
+ *   no composer VAZIO. Quem está no meio de uma frase continua escrevendo; o cartão é anunciado
+ *   pela região viva do painel e os atalhos valem assim que sair do campo.
+ * - **Ao responder** (`devolver`, chamado ANTES de mandar a resposta), o foco vai para o próximo
+ *   cartão da fila ou, se não há, de volta ao composer. Antes da resposta e não no desmonte: o
+ *   cartão some com animação, e um Enter no botão que ainda está saindo responderia de novo.
+ */
+function useFocoDoCartao(requestId: string) {
+  const store = useChatStore();
+  const sel = (tab: number, id: string) => `[data-chat-raiz="${tab}"] [data-cartao-decisao="${CSS.escape(id)}"]`;
+
+  useEffect(() => {
+    const s = store.getState();
+    if (useApp.getState().active !== s.tab || s.perms[0]?.request_id !== requestId || isImageViewerOpen()) return;
+    const raiz = document.querySelector<HTMLElement>(`[data-chat-raiz="${s.tab}"]`);
+    const composer = raiz?.querySelector<HTMLTextAreaElement>("textarea[data-composer]") ?? null;
+    const ativo = document.activeElement;
+    const livre = !ativo || ativo === document.body || (ativo === composer && composer.value.trim() === "");
+    if (!livre) return;
+    document.querySelector<HTMLElement>(`${sel(s.tab, requestId)} [data-foco-inicial]`)?.focus({ preventScroll: true });
+    // Só na montagem: depois disso o foco é do usuário.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return () => {
+    const s = store.getState();
+    const cartao = document.querySelector<HTMLElement>(sel(s.tab, requestId));
+    const raiz = cartao?.closest<HTMLElement>("[data-chat-raiz]");
+    if (!cartao || !raiz) return;
+    const ativo = document.activeElement;
+    // Respondeu por atalho com o foco em outro lugar (no composer, escrevendo): fica onde está.
+    if (ativo && ativo !== document.body && !cartao.contains(ativo)) return;
+    const proximo = s.perms.find((x) => x.request_id !== requestId);
+    const destino = proximo
+      ? raiz.querySelector<HTMLElement>(`${sel(s.tab, proximo.request_id)} [data-foco-inicial]`)
+      : raiz.querySelector<HTMLElement>("textarea[data-composer]");
+    destino?.focus({ preventScroll: true });
+  };
+}
+
 /* =============================================================================================
    Pedaços comuns
    ============================================================================================= */
@@ -97,9 +145,10 @@ function Kbd({ children }: { children: ReactNode }) {
  * **Sem `glass-*`**: o cartão mora dentro da transcrição, que rola, e `backdrop-filter` em item
  * de lista rolável trava a rolagem. A ênfase vem da borda no acento da conta + elevação.
  */
-function Card({ children, tone, className }: { children: ReactNode; tone?: "warn"; className?: string }) {
+function Card({ id, children, tone, className }: { id: string; children: ReactNode; tone?: "warn"; className?: string }) {
   return (
     <motion.div
+      data-cartao-decisao={id}
       variants={panelVariants}
       initial="initial"
       animate="animate"
@@ -139,14 +188,24 @@ function Head({ icon: Icone, title, summary, extra }: { icon: typeof Check; titl
 
 export function PermissionPanel() {
   const perms = useChat((s) => s.perms);
+  const primeiro = perms[0];
+  /** Leitor de tela: avisa que há uma decisão esperando, mesmo quando o foco não foi movido. */
+  const aviso = !primeiro
+    ? ""
+    : `${primeiro.kind === "plan" ? "Plano para aprovar" : primeiro.kind === "question" ? "O Claude fez uma pergunta" : (primeiro.title ?? `Permitir ${primeiro.display_name}?`)}${perms.length > 1 ? ` (mais ${perms.length - 1} na fila)` : ""}`;
   return (
-    <AnimatePresence initial={false}>
-      {perms.map((p) => (
-        <motion.div key={p.request_id} layout className="min-w-0">
-          {p.kind === "plan" ? <PlanCard p={p} /> : p.kind === "question" ? <QuestionCard p={p} /> : <ToolPermission p={p} />}
-        </motion.div>
-      ))}
-    </AnimatePresence>
+    <>
+      <div role="status" aria-live="polite" className="sr-only">
+        {aviso}
+      </div>
+      <AnimatePresence initial={false}>
+        {perms.map((p) => (
+          <motion.div key={p.request_id} layout className="min-w-0">
+            {p.kind === "plan" ? <PlanCard p={p} /> : p.kind === "question" ? <QuestionCard p={p} /> : <ToolPermission p={p} />}
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </>
   );
 }
 
@@ -160,7 +219,11 @@ function ToolPermission({ p }: { p: PermissionView }) {
   const [motivo, setMotivo] = useState("");
 
   const temSempre = p.can_always && p.suggestions.length > 0;
-  const act = (d: Record<string, unknown>) => responder(p.request_id, d);
+  const devolverFoco = useFocoDoCartao(p.request_id);
+  const act = (d: Record<string, unknown>) => {
+    devolverFoco();
+    responder(p.request_id, d);
+  };
   // `autoFocus` no campo: ele monta junto com a caixa, então não precisa de ref (e os campos de
   // `components/controls.tsx` não são `forwardRef`).
   const abrirNegar = () => setNegando(true);
@@ -202,7 +265,7 @@ function ToolPermission({ p }: { p: PermissionView }) {
   const rotuloSempre = p.suggestions.length === 1 ? p.suggestions[0]! : "Permitir sempre";
 
   return (
-    <Card tone={p.default_to_no ? "warn" : undefined}>
+    <Card id={p.request_id} tone={p.default_to_no ? "warn" : undefined}>
       <Head
         icon={toolIcon(p.tool_name)}
         title={p.title ?? `Permitir ${p.display_name}?`}
@@ -226,7 +289,7 @@ function ToolPermission({ p }: { p: PermissionView }) {
       {p.input_html && <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: p.input_html }} />}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" icon={Check} onClick={() => act({ type: "allow" })}>
+        <Button variant="primary" size="sm" icon={Check} data-foco-inicial onClick={() => act({ type: "allow" })}>
           <Kbd>1</Kbd>
           Permitir
         </Button>
@@ -234,7 +297,7 @@ function ToolPermission({ p }: { p: PermissionView }) {
           <Tooltip content={p.suggestions.join("\n")}>
             <Button variant="subtle" size="sm" icon={ShieldCheck} onClick={() => act({ type: "allow_always" })}>
               <Kbd>2</Kbd>
-              <span className="ellipsis max-w-[22rem]">{rotuloSempre}</span>
+              <span className="ellipsis max-w-[14rem]">{rotuloSempre}</span>
             </Button>
           </Tooltip>
         )}
@@ -274,7 +337,7 @@ function ToolPermission({ p }: { p: PermissionView }) {
                 <Button variant="danger" size="sm" onClick={negar}>
                   Negar e explicar
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => act({ type: "deny" })}>
+                <Button variant="subtle" size="sm" onClick={() => act({ type: "deny" })}>
                   Negar e parar (Esc)
                 </Button>
               </div>
@@ -295,7 +358,11 @@ function PlanCard({ p }: { p: PermissionView }) {
   const [comentando, setComentando] = useState(false);
   const [comentario, setComentario] = useState("");
 
-  const act = (d: Record<string, unknown>) => responder(p.request_id, d);
+  const devolverFoco = useFocoDoCartao(p.request_id);
+  const act = (d: Record<string, unknown>) => {
+    devolverFoco();
+    responder(p.request_id, d);
+  };
   const abrirComentario = () => setComentando(true);
   const continuar = () => act({ type: "keep_planning", comment: comentario });
 
@@ -328,12 +395,12 @@ function PlanCard({ p }: { p: PermissionView }) {
   const html = p.plan_html ?? p.input_html;
 
   return (
-    <Card>
+    <Card id={p.request_id}>
       <Head icon={ClipboardList} title="Plano pronto para revisão" summary={p.plan_file ?? undefined} />
       {/* O plano pode ser longo: rola dentro da própria caixa, em vez de empurrar a conversa. */}
       <div className="prose max-h-[420px] min-w-0 overflow-auto rounded-md border border-line bg-surface-2 px-3 py-2" dangerouslySetInnerHTML={{ __html: html }} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" icon={Check} onClick={() => act({ type: "approve_plan", mode: "acceptEdits" })}>
+        <Button variant="primary" size="sm" icon={Check} data-foco-inicial onClick={() => act({ type: "approve_plan", mode: "acceptEdits" })}>
           <Kbd>1</Kbd>
           Aprovar e aceitar edições
         </Button>
@@ -436,6 +503,7 @@ function montarResposta(r: Resposta): string {
 
 function QuestionCard({ p }: { p: PermissionView }) {
   const responder = useChat((s) => s.respondPermission);
+  const devolverFoco = useFocoDoCartao(p.request_id);
   const perguntas = useMemo(() => parseQuestions(p.input), [p.input]);
   const [respostas, setRespostas] = useState<Resposta[]>(() => perguntas.map(() => ({ sel: [], outroLigado: false, outro: "", preview: null })));
 
@@ -460,9 +528,13 @@ function QuestionCard({ p }: { p: PermissionView }) {
       return;
     }
     const answers: [string, string][] = perguntas.map((q, i) => [q.question, montarResposta(respostas[i]!)]);
+    devolverFoco();
     responder(p.request_id, { type: "answers", answers });
   };
-  const recusar = () => responder(p.request_id, { type: "deny" });
+  const recusar = () => {
+    devolverFoco();
+    responder(p.request_id, { type: "deny" });
+  };
 
   useShortcuts(p.request_id, (e) => {
     if (digitando(e)) return false;
@@ -486,7 +558,7 @@ function QuestionCard({ p }: { p: PermissionView }) {
   });
 
   return (
-    <Card>
+    <Card id={p.request_id}>
       <Head icon={CircleHelp} title={perguntas.length > 1 ? "O Claude tem algumas perguntas" : "O Claude tem uma pergunta"} />
       {perguntas.map((q, i) => {
         const r = respostas[i]!;
@@ -510,7 +582,10 @@ function QuestionCard({ p }: { p: PermissionView }) {
                     type="button"
                     whileTap={{ scale: 0.98 }}
                     transition={pop}
+                    aria-pressed={ligada}
+                    data-foco-inicial={i === 0 && k === 0 ? "" : undefined}
                     onClick={() => escolher(i, o.label)}
+                    onFocus={() => mexer(i, (x) => ({ ...x, preview: o.label }))}
                     onPointerEnter={() => mexer(i, (x) => ({ ...x, preview: o.label }))}
                     className={cn(
                       "flex min-w-0 cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors",
@@ -590,7 +665,7 @@ function QuestionCard({ p }: { p: PermissionView }) {
           <Kbd>Enter</Kbd>
           Responder
         </Button>
-        <Button variant="ghost" size="sm" icon={Ban} onClick={recusar}>
+        <Button variant="subtle" size="sm" icon={Ban} onClick={recusar}>
           <Kbd>Esc</Kbd>
           Recusar
         </Button>

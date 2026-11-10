@@ -101,7 +101,7 @@ export function SetupBanner() {
                   Usar
                 </Button>
                 <Button
-                  variant="ghost"
+                  variant="subtle"
                   size="sm"
                   icon={RefreshCw}
                   disabled={busy}
@@ -137,7 +137,7 @@ export function SetupBanner() {
             <Button variant="primary" size="sm" onClick={() => open({ kind: "accounts" })}>
               Abrir Contas
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setHideAccounts(true)}>
+            <Button variant="subtle" size="sm" onClick={() => setHideAccounts(true)}>
               Depois
             </Button>
           </div>

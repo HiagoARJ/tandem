@@ -24,8 +24,11 @@ import { AccountsPage } from "./pages/AccountsPage";
 import { UsagePage } from "./pages/UsagePage";
 import { ChatPage } from "./pages/ChatPage";
 import { SubagentPage } from "./pages/SubagentPage";
+import { AgentsPage } from "./agents/AgentsPage";
 import { useApp } from "./stores/app";
 import { useTheme } from "./stores/theme";
+import { useUi } from "./stores/ui";
+import { iniciarMetricsHub } from "./dashboard/store";
 import { api, events, isTauri, listen } from "./lib/tauri";
 import type { LoginFinished, SessionsChanged, Tab } from "./lib/types";
 import { toast } from "sonner";
@@ -44,6 +47,8 @@ function TabView({ tab }: { tab: Tab }) {
       return <AccountsPage />;
     case "subagent":
       return <SubagentPage path={tab.kind.ref.path} label={tab.kind.ref.label} />;
+    case "agents":
+      return <AgentsPage target={tab.kind.target} chatTab={tab.kind.chatTab} />;
   }
 }
 
@@ -60,6 +65,11 @@ export default function App() {
     void reloadAccounts();
     void reloadTree();
     void syncFromBackend();
+    // Limites: a barra de status, a tela inicial e a página de Contas leem do módulo de métricas.
+    // O próprio `dashboard/store.ts` já liga o hub ao ser importado; esta chamada é a redundância
+    // explícita (idempotente) para o boot nunca depender de a página de Consumo abrir — era esse
+    // o bug do "sem dados de limite" quando o CLI apagava o cache.
+    iniciarMetricsHub();
     if (!isTauri) {
       toast.error("Abra pelo app (cargo tauri dev): fora do Tauri os comandos não funcionam.", { duration: 10_000 });
     }
@@ -84,6 +94,44 @@ export default function App() {
       subs.forEach((p) => void p.then((un) => un()).catch(() => undefined));
     };
   }, [reloadAccounts, reloadTree]);
+
+  // Atalhos globais de abas e de leiaute. Ficam aqui (e não na faixa de abas) porque têm de
+  // funcionar com o foco em qualquer lugar — no composer do chat, principalmente.
+  //   Ctrl+W fecha a aba · Ctrl+Tab / Ctrl+Shift+Tab (ou Ctrl+PgDn/PgUp) trocam · Ctrl+1..8 vão
+  //   à aba N, Ctrl+9 à última · Ctrl+T abre conversa nova no projeto da aba · Ctrl+B recolhe a
+  //   barra lateral. Com um diálogo aberto nada disso vale (fecharia a aba por baixo dele).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const app = useApp.getState();
+      const { tabs, active } = app;
+      const i = tabs.findIndex((t) => t.id === active);
+      const ir = (n: number) => {
+        const t = tabs[(n + tabs.length) % tabs.length];
+        if (t) app.setActive(t.id);
+      };
+      const k = e.key.toLowerCase();
+      if (k === "w" && !e.shiftKey) {
+        if (active != null) app.close(active);
+      } else if (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp") {
+        if (!tabs.length) return;
+        ir(i + (e.shiftKey || e.key === "PageUp" ? -1 : 1));
+      } else if (/^[1-9]$/.test(e.key) && !e.shiftKey) {
+        if (!tabs.length) return;
+        ir(e.key === "9" ? tabs.length - 1 : Math.min(Number(e.key) - 1, tabs.length - 1));
+      } else if (k === "t" && !e.shiftKey) {
+        app.newChat();
+      } else if (k === "b" && !e.shiftKey) {
+        useUi.getState().toggleSidebar();
+      } else {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Limites mudam com o uso: relê as contas a cada minuto.
   useEffect(() => {
@@ -157,7 +205,10 @@ export default function App() {
       </div>
       <ResizeHandles />
       <Toaster
-        position="bottom-right"
+        // No alto, abaixo da barra de título: embaixo à direita o aviso cobria o botão de enviar
+        // do chat e a barra de status — justo o que se olha depois de uma ação.
+        position="top-center"
+        offset={{ top: 50 }}
         closeButton
         richColors={false}
         // O toast pega as cores do tema em vigor, inclusive na troca de tema (são variáveis CSS).
@@ -173,6 +224,8 @@ export default function App() {
             fontFamily: "var(--font-sans)",
             fontSize: "var(--fs-200)",
           },
+          // A descrição do sonner vem num cinza fixo que some no vidro claro; aqui é o `--text-2`.
+          classNames: { description: "!text-fg-2" },
         }}
       />
     </MotionConfig>

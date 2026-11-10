@@ -173,7 +173,7 @@ export function ConfirmModal({
       width={width}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={loading}>
+          <Button variant="subtle" onClick={onClose} disabled={loading}>
             {cancelLabel}
           </Button>
           <Button variant={variant} onClick={onConfirm} loading={loading} disabled={confirmDisabled} data-autofocus>

@@ -17,7 +17,7 @@
 
 import { invoke, listen } from "../lib/tauri";
 import type { Item, SubagentInfo, Transcript } from "../lib/types";
-import type { ChatEvent, ChatEventMsg, ChatStateView, CommandView, FileHit, ImageAtt, ImageData, ModelView, PermissionView, StartInfo } from "./types";
+import type { AgentsMap, ChatEvent, ChatEventMsg, ChatStateView, CommandView, FileHit, ImageAtt, ImageData, ModelView, PermissionView, StartInfo } from "./types";
 
 /** Nome do evento Tauri (`src-tauri/src/commands/chat.rs`, `events::CHAT_EVENT`). */
 export const CHAT_EVENT = "chat-event";
@@ -143,6 +143,12 @@ export const chatApi = {
    */
   messageImages: (a: { path: string; uuid?: string; tool_use_id?: string }) =>
     invoke<ImageData[]>("chat_message_images", { path: a.path, uuid: a.uuid ?? null, tool_use_id: a.tool_use_id ?? null }),
+
+  /**
+   * Mapa de agentes da conversa: raiz + sub-agentes com duração, tokens (deduplicados por
+   * `message.id`) e modelo, lidos do disco. O estado AO VIVO vem do `chat-event`, não daqui.
+   */
+  agentsMap: (path: string) => invoke<AgentsMap>("chat_agents_map", { path }),
 
   /** Abre o diálogo nativo de salvar e grava a imagem. `null` = o usuário cancelou. */
   saveImage: (media_type: string, data: string, suggested_name: string) =>

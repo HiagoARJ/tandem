@@ -22,9 +22,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { api, events, listen } from "../lib/tauri";
+import { api, errMsg, events, listen } from "../lib/tauri";
 import { ageMs, lines, resetIn } from "../lib/format";
-import { identityLabel, type AccountView, type MigrateProgress } from "../lib/types";
+import { hasLogin, identityLabel, type AccountView, type MigrateProgress } from "../lib/types";
+import { useEffectiveLimits } from "../dashboard/store";
 import { fail, useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
 import { Button, ButtonRow, IconButton } from "../components/Button";
@@ -38,8 +39,12 @@ import { viewVariants } from "../lib/motion";
    Formulário de conta nova
    ============================================================================================= */
 
+/** Mesma regra do backend (`Config::validate`): letras, números, `-` e `_`. */
+const ID_OK = /^[A-Za-z0-9_-]+$/;
+
 function AddAccountForm({ onDone }: { onDone: () => void }) {
   const reloadAccounts = useApp((s) => s.reloadAccounts);
+  const accounts = useApp((s) => s.accounts);
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState("#10b981");
@@ -54,6 +59,20 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
   const [log, setLog] = useState<string[]>([]);
   const [step, setStep] = useState("");
   const [criada, setCriada] = useState<string | null>(null);
+  // Erro em linha: o do campo id (validado aqui, antes de ir ao backend) e o que o backend
+  // devolver. Antes os dois só apareciam num toast, que some e cobria o composer.
+  const [tentou, setTentou] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const idLimpo = id.trim();
+  const erroId = !idLimpo
+    ? "Informe um id (vira o nome da pasta: ~/.claude-<id>)."
+    : !ID_OK.test(idLimpo)
+      ? "Use só letras sem acento, números, - ou _ (sem espaço)."
+      : accounts.some((a) => a.id === idLimpo)
+        ? `Já existe uma conta com o id “${idLimpo}”.`
+        : null;
+  // O id vazio só vira erro depois da primeira tentativa; o resto aparece enquanto digita.
+  const mostraErroId = idLimpo ? erroId : tentou ? erroId : null;
 
   // Andamento da criação DESTA conta (o backend emite com `job = "add:<id>"`).
   useEffect(() => {
@@ -64,11 +83,10 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
   }, [id]);
 
   const criar = async () => {
-    const i = id.trim();
-    if (!i) {
-      toast.error("Informe o id da conta (letras, números, - ou _).");
-      return;
-    }
+    const i = idLimpo;
+    setTentou(true);
+    setErro(null);
+    if (erroId) return;
     setBusy(true);
     setLog([]);
     setStep("preparando a pasta…");
@@ -87,7 +105,7 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
       setCriada(r.account.name);
       void reloadAccounts();
     } catch (e) {
-      fail("Criar conta", e);
+      setErro(errMsg(e));
     } finally {
       setStep("");
       setBusy(false);
@@ -98,8 +116,17 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
     <GlassCard level={3} className="p-4" variants={viewVariants} initial="initial" animate="animate" exit="exit">
       <h3 className="mb-3 text-lg font-semibold text-fg">Nova conta</h3>
       <div className="mb-3 grid grid-cols-2 gap-3">
-        <Field label="Id">
-          <TextInput placeholder="ex.: cliente" value={id} onChange={(e) => setId(e.target.value)} />
+        <Field label="Id" hint="letras, números, - ou _ · vira a pasta ~/.claude-<id>" error={mostraErroId}>
+          <TextInput
+            autoFocus
+            placeholder="ex.: cliente"
+            value={id}
+            aria-invalid={mostraErroId ? true : undefined}
+            onChange={(e) => setId(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void criar();
+            }}
+          />
         </Field>
         <Field label="Nome">
           <TextInput placeholder="ex.: Cliente X" value={name} onChange={(e) => setName(e.target.value)} />
@@ -128,12 +155,13 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
           />
         </div>
       </div>
+      {erro && <ErrorBox className="mb-3">{`Não deu para criar a conta: ${erro}`}</ErrorBox>}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" icon={UserRoundPlus} loading={busy} onClick={() => void criar()}>
           {busy ? "Criando…" : "Criar conta"}
         </Button>
         {step && <span className="text-sm text-muted">{step}</span>}
-        {!criada && !busy && <span className="text-sm text-muted">Depois, use “Conectar conta” para fazer o login.</span>}
+        {!criada && !busy && <span className="text-sm text-muted">Depois, use “Fazer login” no cartão dela.</span>}
       </div>
       {log.length > 0 && (
         <ul className="mt-3 max-h-56 overflow-y-auto rounded-sm bg-surface-2 p-2 pl-5 font-mono text-xs text-muted">
@@ -146,8 +174,8 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
       )}
       {criada && (
         <div className="mt-3 flex items-center gap-2">
-          <Notice tone="ok" className="flex-1">{`Conta “${criada}” pronta. Falta o login: use “Conectar conta” no cartão dela.`}</Notice>
-          <Button variant="ghost" onClick={onDone}>
+          <Notice tone="ok" className="flex-1">{`Conta “${criada}” pronta. Falta o login: use “Fazer login” no cartão dela.`}</Notice>
+          <Button variant="secondary" onClick={onDone}>
             Fechar
           </Button>
         </div>
@@ -247,9 +275,17 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
     }
   };
 
+  // Mesma fonte da barra de status e da tela inicial (módulo de métricas, com o cache do CLI de reserva).
+  const efetivos = useEffectiveLimits(a.id, a.limits);
+  const logado = hasLogin(a);
   const limites = (() => {
-    const l = a.limits;
-    if (!l) return <p className="text-sm text-muted">Sem dados de limite (o CLI grava ao usar a conta).</p>;
+    const l = efetivos;
+    if (!l)
+      return (
+        <p className="text-sm text-muted">
+          {logado ? "Limite ainda não medido: aparece depois da primeira resposta numa conversa desta conta." : "Sem login, sem limite: faça o login primeiro."}
+        </p>
+      );
     if (l.other_identity) return <p className="text-sm text-muted">O cache de limites é de outra conta. Abra uma conversa nesta conta para atualizar.</p>;
     return (
       <div className="flex flex-col gap-1.5">
@@ -299,7 +335,7 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
             pasta não existe
           </Badge>
         )}
-        {a.dir_exists && !a.has_credentials && !a.identity && (
+        {a.dir_exists && !logado && (
           <Badge tone="warn" icon={TriangleAlert}>
             sem login
           </Badge>
@@ -312,9 +348,9 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
           <dt className="text-muted">Login</dt>
           <dd className="m-0 break-words">{identityLabel(a)}</dd>
           <dt className="text-muted">Pasta</dt>
-          <dd className="m-0 flex flex-wrap items-center gap-1.5">
-            <code className="font-mono text-xs break-all select-text">{a.dir}</code>
-            {a.dir_exists && <IconButton icon={FolderOpen} label="Abrir no Explorer" size={22} onClick={() => void chamar("reveal")} />}
+          <dd className="m-0 flex min-w-0 items-start gap-1">
+            <code className="min-w-0 font-mono text-xs font-normal break-all text-fg-2 select-text">{a.dir}</code>
+            {a.dir_exists && <IconButton icon={FolderOpen} label="Abrir a pasta no Explorer" size={22} className="-mt-0.5" onClick={() => void chamar("reveal")} />}
           </dd>
           <dt className="text-muted">Modelo padrão</dt>
           <dd className="m-0">{a.default_model ?? "(do CLI)"}</dd>
@@ -326,7 +362,7 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
               <ul className="m-0 list-none p-0">
                 {a.rules.map((r) => (
                   <li key={r}>
-                    <code className="font-mono text-xs break-all select-text">{r}</code>
+                    <code className="font-mono text-xs font-normal break-all text-fg-2 select-text">{r}</code>
                   </li>
                 ))}
               </ul>
@@ -336,17 +372,27 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
         <div>{limites}</div>
       </div>
 
-      {/* Hierarquia: 1 primário (a ação da conta), 1 secundário, o resto sutil, e o destrutivo
-          com a borda vermelha. Nada de `ghost` aqui: sem borda, estes viravam rótulo. */}
+      {/* Hierarquia: o PRIMÁRIO só aparece quando a conta precisa dele — "Fazer login" numa conta
+          sem login. Antes todo cartão tinha um "Conectar conta" primário (4 primários na tela) e
+          nada destacava a conta que de fato precisava de atenção. Logada, a ação principal é
+          editar; refazer o login vira sutil. O destrutivo tem a borda vermelha. Nada de `ghost`
+          aqui: sem borda, estes viravam rótulo. */}
       <ButtonRow className="mt-3 border-t border-line pt-3">
-        <Button variant="primary" size="sm" icon={Link} disabled={a.login_in_progress} onClick={() => void chamar("login")}>
-          Conectar conta
-        </Button>
-        <Button variant="secondary" size="sm" icon={RefreshCw} loading={busy} onClick={() => void chamar("status")}>
-          Status oficial
-        </Button>
-        <Button variant="subtle" size="sm" icon={editing ? X : Pencil} onClick={() => setEditing((v) => !v)}>
+        {!logado && (
+          <Button variant="primary" size="sm" icon={Link} loading={a.login_in_progress} onClick={() => void chamar("login")}>
+            {a.login_in_progress ? "Login em andamento…" : "Fazer login"}
+          </Button>
+        )}
+        <Button variant="secondary" size="sm" icon={editing ? X : Pencil} onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
           {editing ? "Fechar edição" : "Editar"}
+        </Button>
+        {logado && (
+          <Button variant="subtle" size="sm" icon={Link} disabled={a.login_in_progress} onClick={() => void chamar("login")}>
+            Refazer login
+          </Button>
+        )}
+        <Button variant="subtle" size="sm" icon={RefreshCw} loading={busy} onClick={() => void chamar("status")} title="Roda “claude auth status” nesta conta">
+          Status oficial
         </Button>
         {!a.is_default && (
           <Button variant="subtle" size="sm" icon={Star} onClick={() => void chamar("default")}>
@@ -396,6 +442,7 @@ function RulesSection() {
   const accounts = useApp((s) => s.accounts);
   const config = useApp((s) => s.config);
   const colorOf = useApp((s) => s.colorOf);
+  const nomeDe = (id: string) => accounts.find((a) => a.id === id)?.name ?? id;
   const [prefix, setPrefix] = useState("");
   const [account, setAccount] = useState("");
 
@@ -427,12 +474,12 @@ function RulesSection() {
             {regras.map((r) => (
               <tr key={r.prefix} className="border-b border-line last:border-0 hover:bg-row-hover">
                 <td className="px-3 py-2">
-                  <code className="font-mono text-xs break-all select-text">{r.prefix}</code>
+                  <code className="font-mono text-xs font-normal break-all select-text">{r.prefix}</code>
                 </td>
                 <td className="px-3 py-2">
                   <span className="flex items-center gap-1.5">
                     <Dot color={colorOf(r.account)} size={8} />
-                    {r.account}
+                    {nomeDe(r.account)}
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right">
@@ -450,14 +497,15 @@ function RulesSection() {
         </table>
       </GlassCard>
       <div className="flex flex-wrap items-end gap-2">
-        <TextInput className="min-w-[240px] flex-1" placeholder={"C:\\caminho\\da\\pasta"} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+        <TextInput className="min-w-[240px] flex-1" aria-label="Pasta da nova regra" placeholder={"C:\\caminho\\da\\pasta"} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
         <Select value={account} onChange={setAccount} options={accounts.map((a) => ({ value: a.id, label: a.name }))} ariaLabel="Conta" />
         <Button
-          variant="primary"
+          variant="secondary"
           icon={Plus}
+          disabled={!prefix.trim()}
           onClick={() =>
             void api
-              .addRule(prefix, account)
+              .addRule(prefix.trim(), account)
               .then(() => setPrefix(""))
               .catch((e) => fail("Adicionar regra", e))
           }
@@ -473,6 +521,7 @@ function OverridesSection() {
   const accounts = useApp((s) => s.accounts);
   const config = useApp((s) => s.config);
   const colorOf = useApp((s) => s.colorOf);
+  const nomeDe = (id: string) => accounts.find((a) => a.id === id)?.name ?? id;
   const [project, setProject] = useState("");
   const [account, setAccount] = useState("");
 
@@ -497,12 +546,12 @@ function OverridesSection() {
             {ov.map(([p, a]) => (
               <tr key={p} className="border-b border-line last:border-0 hover:bg-row-hover">
                 <td className="px-3 py-2">
-                  <code className="font-mono text-xs break-all select-text">{p}</code>
+                  <code className="font-mono text-xs font-normal break-all select-text">{p}</code>
                 </td>
                 <td className="px-3 py-2">
                   <span className="flex items-center gap-1.5">
                     <Dot color={colorOf(a)} size={8} />
-                    {a}
+                    {nomeDe(a)}
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right">
@@ -522,14 +571,16 @@ function OverridesSection() {
       <div className="flex flex-wrap items-end gap-2">
         <TextInput
           className="min-w-[240px] flex-1"
+          aria-label="Pasta exata do projeto"
           placeholder={"C:\\pasta\\exata\\do\\projeto"}
           value={project}
           onChange={(e) => setProject(e.target.value)}
         />
         <Select value={account} onChange={setAccount} options={accounts.map((a) => ({ value: a.id, label: a.name }))} ariaLabel="Conta" />
         <Button
-          variant="primary"
+          variant="secondary"
           icon={Plus}
+          disabled={!project.trim()}
           onClick={() => {
             if (!project.trim()) {
               toast.error("Informe a pasta do projeto.");
@@ -568,7 +619,7 @@ export function AccountsPage() {
         subtitle="Cada conta usa a própria pasta de configuração (CLAUDE_CONFIG_DIR), com login, histórico e plano separados."
         className="px-0 pt-0"
         actions={
-          <Button variant={adding ? "ghost" : "primary"} icon={adding ? X : Plus} onClick={() => setAdding((v) => !v)}>
+          <Button variant={adding ? "subtle" : "primary"} icon={adding ? X : Plus} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
             {adding ? "Cancelar" : "Adicionar conta"}
           </Button>
         }

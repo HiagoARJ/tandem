@@ -15,13 +15,17 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, PieChart, Plus, Users, X } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Bot, Network, PanelLeftClose, PanelLeftOpen, PieChart, Plus, Users, X } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { slide, stagger, tapIcon } from "../lib/motion";
 import { tabLabel, useApp } from "../stores/app";
 import type { Tab, TabKind } from "../lib/types";
 import { Dot } from "../components/Badge";
+import { IconButton } from "../components/Button";
+import { baseName } from "../lib/format";
+import { useUi } from "../stores/ui";
+import { useShallow } from "zustand/react/shallow";
 import { Tooltip } from "../components/Tooltip";
 import { ThemePicker } from "./ThemePicker";
 import { WindowControls } from "./WindowFrame";
@@ -36,6 +40,8 @@ function tabIcon(kind: TabKind) {
       return Users;
     case "subagent":
       return Bot;
+    case "agents":
+      return Network;
     default:
       return null;
   }
@@ -49,9 +55,15 @@ function TabButton({ tab, index }: { tab: Tab; index: number }) {
   const close = useApp((s) => s.close);
   const { title, color } = tabLabel(tab.kind, colorOf);
   const Icon = tabIcon(tab.kind);
+  const ref = useRef<HTMLDivElement>(null);
+  // A aba que fica ativa (Ctrl+Tab, clique na barra lateral) rola para a vista na faixa.
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
 
   return (
     <motion.div
+      ref={ref}
       layout="position"
       initial={{ opacity: 0, y: -6, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -59,11 +71,16 @@ function TabButton({ tab, index }: { tab: Tab; index: number }) {
       transition={{ ...slide, delay: stagger(index, 0.02, 0.1) }}
       role="tab"
       aria-selected={active}
-      tabIndex={0}
-      title={title}
+      // Tabindex itinerante: só a aba ativa é parada de Tab; as setas andam entre as abas
+      // (padrão ARIA de abas). Antes cada aba eram DUAS paradas (a aba e o X).
+      tabIndex={active ? 0 : -1}
+      data-tab-id={tab.id}
+      title={`${title}
+Ctrl+W fecha · Ctrl+Tab troca`}
       style={color ? ({ "--acc": color } as CSSProperties) : undefined}
       className={cn(
-        "group relative flex h-8 max-w-[240px] min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm transition-colors",
+        // Encolhe como aba de navegador (até 120 px, onde o título ainda se lê) antes de a faixa precisar rolar.
+        "group relative flex h-8 max-w-[240px] min-w-[120px] flex-[0_1_auto] cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm transition-colors",
         active ? "text-fg" : "text-muted hover:bg-row-hover hover:text-fg-2",
       )}
       onClick={() => setActive(tab.id)}
@@ -71,11 +88,23 @@ function TabButton({ tab, index }: { tab: Tab; index: number }) {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           setActive(tab.id);
+          return;
         }
-        // Ctrl+W / clique do meio fecham; é o que todo mundo espera de uma aba.
-        if (e.key === "w" && e.ctrlKey) {
+        // Delete fecha a aba focada (Ctrl+W e o clique do meio também; Ctrl+W é global, App.tsx).
+        if (e.key === "Delete") {
           e.preventDefault();
           close(tab.id);
+          setTimeout(() => focusActiveTab(), 0);
+          return;
+        }
+        const { tabs } = useApp.getState();
+        const i = tabs.findIndex((t) => t.id === tab.id);
+        const destino =
+          e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[tabs.length - 1] : null;
+        if (destino) {
+          e.preventDefault();
+          setActive(destino.id);
+          setTimeout(() => focusActiveTab(), 0);
         }
       }}
       onAuxClick={(e) => {
@@ -113,6 +142,8 @@ function TabButton({ tab, index }: { tab: Tab; index: number }) {
       </span>
       <motion.button
         type="button"
+        // Fora da ordem de Tab: pelo teclado, Delete na aba (ou Ctrl+W) fecha.
+        tabIndex={-1}
         aria-label={`Fechar ${title}`}
         whileTap={tapIcon}
         onClick={(e) => {
@@ -131,10 +162,19 @@ function TabButton({ tab, index }: { tab: Tab; index: number }) {
   );
 }
 
+/** Foca a aba ativa na faixa (depois de trocar pelas setas, ou de fechar com Delete). */
+function focusActiveTab() {
+  const id = useApp.getState().active;
+  if (id != null) document.querySelector<HTMLElement>(`[role=tab][data-tab-id="${id}"]`)?.focus();
+}
+
 export function TitleBar() {
   const tabs = useApp((s) => s.tabs);
-  const open = useApp((s) => s.open);
-  const accounts = useApp((s) => s.accounts);
+  const newChat = useApp((s) => s.newChat);
+  // `useShallow`: o seletor monta um objeto novo a cada chamada; sem isso o zustand re-renderiza em laço.
+  const alvo = useApp(useShallow((s) => s.newChatTarget()));
+  const hidden = useUi((s) => s.sidebarHidden);
+  const toggleSidebar = useUi((s) => s.toggleSidebar);
 
   return (
     // `data-tauri-drag-region="deep"`: arrasta ao clicar em QUALQUER lugar da barra, menos nos
@@ -148,6 +188,16 @@ export function TitleBar() {
       className="glass-chrome relative z-30 flex h-[var(--h-titlebar)] shrink-0 items-center gap-1 border-b border-line pl-3"
       style={{ borderTopLeftRadius: "var(--r-window)", borderTopRightRadius: "var(--r-window)" }}
     >
+      <Tooltip content={hidden ? "Mostrar a barra lateral (Ctrl+B)" : "Recolher a barra lateral (Ctrl+B)"} side="bottom">
+        <IconButton
+          icon={hidden ? PanelLeftOpen : PanelLeftClose}
+          label={hidden ? "Mostrar a barra lateral" : "Recolher a barra lateral"}
+          aria-expanded={!hidden}
+          size={28}
+          onClick={toggleSidebar}
+          className="-ml-1"
+        />
+      </Tooltip>
       {/* Marca. `pointer-events-none` para o clique cair no <header> e virar arraste. */}
       <div className="pointer-events-none flex shrink-0 items-center gap-2 pr-2">
         <span
@@ -158,36 +208,38 @@ export function TitleBar() {
         <span className="text-base font-semibold tracking-[0.2px] text-fg">Relay</span>
       </div>
 
-      {/* Faixa de abas. Rola na horizontal, sem barra de rolagem visível. */}
+      {/* Faixa de abas. Rola na horizontal, sem barra de rolagem visível. Só as ABAS rolam: o "+"
+          e o espaço de arrastar ficam fora, senão com muitas abas o "+" sumia rolado para fora. */}
       <div
         role="tablist"
-        aria-label="Abas abertas"
-        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        aria-label="Abas abertas (←/→ trocam, Delete fecha)"
+        className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <AnimatePresence initial={false} mode="popLayout">
           {tabs.map((t, i) => (
             <TabButton key={t.id} tab={t} index={i} />
           ))}
         </AnimatePresence>
-        {/* "Nova conversa" na conta padrão só faz sentido quando há conta; senão a barra lateral
-            é o caminho (precisa escolher a pasta). */}
-        {tabs.length > 0 && accounts.length > 0 && (
-          <Tooltip content="Nova conversa — escolha o projeto na barra lateral">
-            <motion.button
-              type="button"
-              aria-label="Nova conversa"
-              whileTap={tapIcon}
-              onClick={() => open({ kind: "accounts" })}
-              className="ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-row-hover hover:text-fg"
-            >
-              <Plus size={14} />
-            </motion.button>
-          </Tooltip>
-        )}
-        {/* Espaço vazio da faixa. `self-stretch` em vez de `h-full`: o pai é `items-center`, e
-            com `h-full` este div ficava com 0px de altura (sem área para arrastar). */}
-        <div className="min-w-6 flex-1 self-stretch" />
       </div>
+      {/* "Nova conversa" no projeto da aba ativa (ou no mais recente). Antes este botão abria a
+          página de Contas, o que ninguém esperava de um "+". Sem projeto nenhum ainda, o caminho
+          é "Abrir pasta" na barra lateral, e o botão some. */}
+      {tabs.length > 0 && alvo && (
+        <Tooltip content={`Nova conversa em ${baseName(alvo.project)} (Ctrl+T)`}>
+          <motion.button
+            type="button"
+            aria-label={`Nova conversa em ${baseName(alvo.project)}`}
+            whileTap={tapIcon}
+            onClick={() => newChat()}
+            className="ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-row-hover hover:text-fg"
+          >
+            <Plus size={14} />
+          </motion.button>
+        </Tooltip>
+      )}
+      {/* Espaço vazio para arrastar a janela. `self-stretch` em vez de `h-full`: o pai é
+          `items-center`, e com `h-full` este div ficava com 0px de altura (sem área para arrastar). */}
+      <div className="min-w-10 flex-1 self-stretch" />
 
       <div className="flex shrink-0 items-center gap-0.5 pl-1">
         <ThemePicker />

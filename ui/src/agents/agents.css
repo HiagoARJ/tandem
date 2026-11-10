@@ -1,0 +1,114 @@
+/* =============================================================================================
+   Conectores da árvore do Mapa de agentes.
+
+   CSS próprio, e não Tailwind, porque o traço de árvore é feito com `::before`/`::after` (o
+   tronco vertical e o cotovelo horizontal de cada filho), e pseudo-elemento com posição e borda
+   em utilidade do Tailwind vira uma linha ilegível. Só tokens: `--line-strong` no traço normal,
+   `--acc-line` no ramo de quem está rodando (o olho acha o que está vivo seguindo a cor).
+
+   DOIS ARRANJOS, escolhidos por CONTAINER QUERY (largura do mapa, não da janela — a área do
+   chat encolhe com a barra lateral):
+   - largo: a conversa à esquerda e os agentes à direita, ligados por um traço, como no "Agent
+     map" do Claude Code que o usuário mostrou;
+   - estreito: a conversa em cima e a árvore pendurada embaixo, como uma árvore de arquivos.
+
+   Nada de `backdrop-filter` aqui: a árvore mora dentro da área que rola.
+   ============================================================================================= */
+
+.mapa {
+  container: mapa / inline-size;
+}
+
+.mapa-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mapa-ramos {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 26px;
+  list-style: none;
+}
+
+.mapa-ramo {
+  position: relative;
+  min-width: 0;
+}
+
+/* Tronco: desce pela esquerda de cada filho, até o cotovelo do último. */
+.mapa-ramo::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: -10px;
+  bottom: 0;
+  border-left: 1.5px solid var(--line-strong);
+}
+
+.mapa-ramo:last-child::before {
+  bottom: auto;
+  height: 33px;
+}
+
+/* Cotovelo: liga o tronco ao cartão, na altura da linha do título. */
+.mapa-ramo::after {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 22px;
+  width: 14px;
+  border-top: 1.5px solid var(--line-strong);
+}
+
+.mapa-ramo[data-vivo="true"]::before,
+.mapa-ramo[data-vivo="true"]::after {
+  border-color: var(--acc-line);
+}
+
+/* Netos: o mesmo desenho, um nível para dentro. */
+.mapa-ramo > .mapa-ramos {
+  margin-top: 10px;
+}
+
+/* Estreito: o primeiro nível pende da raiz, que está logo acima. */
+.mapa-ramos[data-raiz="true"] > .mapa-ramo:first-child::before {
+  top: -12px;
+}
+
+@container mapa (min-width: 620px) {
+  .mapa-corpo {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .mapa-ramos[data-raiz="true"] {
+    flex: 1;
+    min-width: 0;
+    padding-left: 42px;
+  }
+
+  /* O traço que sai da conversa e chega ao tronco. */
+  .mapa-ramos[data-raiz="true"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 22px;
+    width: 26px;
+    border-top: 1.5px solid var(--line-strong);
+  }
+
+  .mapa-ramos[data-raiz="true"] > .mapa-ramo:first-child::before {
+    top: 22px;
+  }
+
+  /* Filho único: o traço da raiz e o cotovelo já ligam; tronco pendurado ficaria sobrando. */
+  .mapa-ramos[data-raiz="true"] > .mapa-ramo:first-child:last-child::before {
+    display: none;
+  }
+}

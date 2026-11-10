@@ -14,8 +14,8 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowDown, ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
 import { panelVariants, pop, snappy, stagger } from "../lib/motion";
@@ -96,7 +96,7 @@ function BarSelect<T extends string>({
       onFocus={onOpen}
       onMouseDown={onOpen}
       className={cn(
-        "h-8 max-w-[190px] cursor-pointer appearance-none rounded-md border border-line bg-surface-2 pr-6 pl-2.5 text-sm text-fg-2 outline-none transition-colors hover:text-fg focus:border-accent-text",
+        "h-8 min-w-0 max-w-[190px] cursor-pointer appearance-none text-ellipsis rounded-md border border-line bg-surface-2 pr-6 pl-2.5 text-sm text-fg-2 outline-none transition-colors hover:text-fg focus:border-accent-text",
         className,
       )}
       style={{
@@ -119,7 +119,7 @@ function BarSelect<T extends string>({
    Composer
    ============================================================================================= */
 
-export function Composer() {
+export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
   const store = useChatStore();
   const acoes = store.getState();
 
@@ -137,6 +137,7 @@ export function Composer() {
   const live = useChat((s) => s.live);
   const thinkingTokens = useChat((s) => s.thinkingTokens);
   // Ferramenta rodando agora = último card sem resultado (é o que o indicador mostra).
+  const subagentesVivos = useChat((s) => Object.keys(s.subagentLive).length);
   const ferramenta = useChat((s) => {
     const ultimo = s.entries[s.entries.length - 1];
     return ultimo?.item.kind === "tool" && !ultimo.item.result ? ultimo.item.name : null;
@@ -147,6 +148,13 @@ export function Composer() {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  /** Id do menu de `/` e `@`, para o `aria-controls`/`aria-activedescendant` da caixa. */
+  const idMenu = useId();
+  // Andar com as setas leva o item destacado para dentro da área visível do menu.
+  const selMenu = menu?.sel;
+  useEffect(() => {
+    if (selMenu != null) document.getElementById(`${idMenu}-${selMenu}`)?.scrollIntoView({ block: "nearest" });
+  }, [selMenu, idMenu]);
   const arquivo = useRef<HTMLInputElement>(null);
   /** Contador para descartar respostas atrasadas do `list_files`. */
   const pedidoArquivos = useRef(0);
@@ -408,11 +416,14 @@ export function Composer() {
     if (!busy) return null;
     if (perms.length > 0) return "Aguardando sua resposta";
     if (status === "compacting") return "Compactando a conversa…";
+    // `Agent`/`Task` é a chamada que DELEGA: o que interessa é quantos sub-agentes estão
+    // trabalhando, não o nome interno da ferramenta (auditoria, P2).
+    if (subagentesVivos > 0) return subagentesVivos === 1 ? "1 sub-agente trabalhando…" : `${subagentesVivos} sub-agentes trabalhando…`;
     if (ferramenta) return `Rodando ${ferramenta}…`;
     if (live?.thinking || (thinkingTokens > 0 && !live)) return thinkingTokens > 0 ? `Pensando… (~${thinkingTokens} tokens)` : "Pensando…";
     if (live) return "Escrevendo…";
     return "Pensando…";
-  }, [busy, perms.length, status, ferramenta, live, thinkingTokens]);
+  }, [busy, perms.length, status, ferramenta, live, thinkingTokens, subagentesVivos]);
 
   const vazio = !texto.trim() && imagens.length === 0;
 
@@ -430,19 +441,33 @@ export function Composer() {
         for (const f of e.dataTransfer?.files ?? []) lerImagem(f);
       }}
     >
-      {/* Indicador de atividade */}
+      {/* Faixa de atividade: o que o Claude está fazendo, e o "Ir para o fim". O botão de rolar
+          mora AQUI, fora da área que rola: flutuando sobre a conversa ele cobria o texto da
+          mensagem embaixo dele (auditoria, P1). */}
       <AnimatePresence initial={false}>
-        {atividade && (
+        {(atividade || irAoFim) && (
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
             transition={pop}
-            className="flex items-center gap-2 px-1 text-sm text-fg-2"
+            className="flex min-h-7 items-center gap-2 px-1 text-sm text-fg-2"
           >
-            <Loader2 size={13} className="animate-spin text-acc-text" />
-            <span>{atividade}</span>
-            <span className="text-xs text-muted">Esc para interromper</span>
+            {atividade && (
+              <>
+                <Loader2 size={13} className="shrink-0 animate-spin text-acc-text" aria-hidden />
+                <span className="ellipsis min-w-0" role="status">
+                  {atividade}
+                </span>
+                <span className="shrink-0 text-xs text-muted">Esc para interromper</span>
+              </>
+            )}
+            <span className="flex-1" />
+            {irAoFim && (
+              <Button variant="secondary" size="xs" icon={ArrowDown} onClick={irAoFim} className="rounded-full">
+                Ir para o fim
+              </Button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -485,12 +510,18 @@ export function Composer() {
               animate="animate"
               exit="exit"
               transition={pop}
+              id={idMenu}
+              role="listbox"
+              aria-label={menu.slash ? "Comandos" : "Arquivos"}
               className="glass-3 absolute inset-x-0 bottom-[calc(100%+6px)] z-20 max-h-[320px] overflow-y-auto rounded-xl p-1"
             >
               {menu.items.length === 0 && <div className="px-2.5 py-2 text-xs text-muted">Carregando comandos…</div>}
               {menu.items.map((it, i) => (
                 <div
                   key={`${it.label}-${i}`}
+                  id={`${idMenu}-${i}`}
+                  role="option"
+                  aria-selected={i === menu.sel}
                   // `mousedown` e não `click`: o `blur` da caixa de texto fecharia o menu antes.
                   onMouseDown={(e) => {
                     e.preventDefault();
@@ -536,6 +567,16 @@ export function Composer() {
           ref={ta}
           data-composer
           rows={1}
+          aria-label="Mensagem para o Claude"
+          /* Combobox (padrão ARIA 1.2): o foco fica na caixa e o item destacado do menu de `/` e
+             `@` é anunciado por `aria-activedescendant`. Antes o leitor de tela não ouvia nada ao
+             andar com as setas (auditoria, P2). */
+          role="combobox"
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-expanded={!!menu}
+          aria-controls={menu ? idMenu : undefined}
+          aria-activedescendant={menu && menu.items.length > 0 ? `${idMenu}-${menu.sel}` : undefined}
           value={texto}
           placeholder="Mensagem para o Claude. / para comandos, @ para arquivos, cole imagens."
           onChange={(e) => {
@@ -551,13 +592,21 @@ export function Composer() {
           style={{ minHeight: ALTURA_MIN, maxHeight: MAX_ALTURA }}
         />
 
-        {/* Barra de controles */}
-        <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1 pb-2">
-          <Tooltip content={`${modeLabel(mode)}\nShift+Tab alterna o modo`}>
-            <Segmented value={mode} onChange={trocarModo} options={modos} size="sm" ariaLabel="Modo de permissão" />
-          </Tooltip>
-          <BarSelect value={model} onChange={acoes.changeModel} options={opcoesModelo} ariaLabel="Modelo" onOpen={acoes.loadCaps} />
-          <BarSelect value={effort} onChange={acoes.changeEffort} options={opcoesEsforco} ariaLabel="Esforço de raciocínio" />
+        {/* Barra de controles, em DOIS grupos.
+            - Esquerda (ajustes): encolhe. Os seletores de modelo e esforço cedem largura e cortam
+              o texto antes de qualquer coisa quebrar de linha.
+            - Direita (ações: Parar, Pôr na fila, Enviar): nunca encolhe nem muda de linha.
+            Antes era uma linha só com `flex-wrap`, e a 900 px o "Enviar" caía para a linha de
+            baixo, à esquerda, longe do "Parar" (auditoria, P1). */}
+        <div className="flex items-center gap-1.5 px-2 pt-1 pb-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <Tooltip content={`${modeLabel(mode)}\nShift+Tab alterna o modo`} className="inline-flex shrink-0">
+              {/* `md`, e não `sm`: no `sm` cada botão de modo tinha 29×17 px, abaixo dos 24×24 que
+                  a WCAG pede para alvo de clique (auditoria, P1). */}
+              <Segmented value={mode} onChange={trocarModo} options={modos} size="md" ariaLabel="Modo de permissão" className="*:min-h-6" />
+            </Tooltip>
+            <BarSelect value={model} onChange={acoes.changeModel} options={opcoesModelo} ariaLabel="Modelo" onOpen={acoes.loadCaps} className="min-w-[76px] shrink" />
+            <BarSelect value={effort} onChange={acoes.changeEffort} options={opcoesEsforco} ariaLabel="Esforço de raciocínio" className="min-w-[76px] shrink" />
           <input
             ref={arquivo}
             type="file"
@@ -569,10 +618,11 @@ export function Composer() {
               e.target.value = "";
             }}
           />
-          <Tooltip content="Anexar imagem (também dá para colar ou arrastar)">
-            <IconButton icon={ImagePlus} label="Anexar imagem" tone="outline" size={32} onClick={() => arquivo.current?.click()} />
-          </Tooltip>
-          <span className="flex-1" />
+            <Tooltip content="Anexar imagem (também dá para colar ou arrastar)" className="inline-flex shrink-0">
+              <IconButton icon={ImagePlus} label="Anexar imagem" tone="outline" size={32} onClick={() => arquivo.current?.click()} />
+            </Tooltip>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
           <AnimatePresence initial={false}>
             {busy && (
               <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={snappy}>
@@ -596,6 +646,7 @@ export function Composer() {
           <Button variant="primary" size="sm" icon={Send} disabled={vazio} onClick={enviar}>
             Enviar
           </Button>
+          </div>
         </div>
       </div>
     </div>

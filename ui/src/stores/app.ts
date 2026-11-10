@@ -54,9 +54,51 @@ interface AppState {
   colorOf: (id: string) => string;
   /** Conta da aba ativa (para a barra de status). */
   activeAccount: () => string | null;
+  /**
+   * Onde uma "nova conversa" sem contexto abriria: o projeto da aba ativa (chat ou mapa de
+   * agentes), senão o da última aba de chat, senão o projeto mais recente da conta padrão.
+   * `null` quando ainda não há projeto nenhum. Use com `useShallow` (devolve objeto novo).
+   */
+  newChatTarget: () => { account: string; project: string } | null;
+  /** Abre uma conversa nova em `newChatTarget()` (botão "+" e Ctrl+T). */
+  newChat: () => void;
 }
 
-let nextId = 1;
+/* ---------------------------------------------------------------------------------------------
+   Abas lembradas entre aberturas do app
+   ---------------------------------------------------------------------------------------------
+   Fechar e abrir o app (ou o Vite recarregar a página em desenvolvimento) zerava as abas. Agora a
+   lista volta como estava. Só entra o que dá para reabrir sem estado: conversa que já tem
+   `.jsonl`, Consumo, Contas, sub-agente e mapa de agentes. "Nova conversa" sem sessão fica de
+   fora — reabri-la seria uma aba vazia. Reabrir não inicia o `claude.exe`: o chat só sobe o
+   processo no primeiro envio. É conveniência: se o armazenamento falhar, abre sem abas. */
+
+const CHAVE_ABAS = "relay.tabs.v1";
+
+function abasSalvas(): { tabs: Tab[]; active: number | null } {
+  try {
+    const v = JSON.parse(localStorage.getItem(CHAVE_ABAS) ?? "null") as { kinds?: TabKind[]; active?: number } | null;
+    const kinds = Array.isArray(v?.kinds) ? v.kinds.filter((k) => k && typeof k.kind === "string") : [];
+    const tabs = kinds.map((kind, i) => ({ id: i + 1, kind }));
+    const active = typeof v?.active === "number" && tabs[v.active] ? tabs[v.active]!.id : (tabs[tabs.length - 1]?.id ?? null);
+    return { tabs, active };
+  } catch {
+    return { tabs: [], active: null };
+  }
+}
+
+function guardarAbas(tabs: Tab[], active: number | null): void {
+  try {
+    const lembraveis = tabs.filter((t) => t.kind.kind !== "chat" || !!t.kind.target.session);
+    const i = lembraveis.findIndex((t) => t.id === active);
+    localStorage.setItem(CHAVE_ABAS, JSON.stringify({ kinds: lembraveis.map((t) => t.kind), active: i }));
+  } catch {
+    /* sem armazenamento: só não lembra */
+  }
+}
+
+const inicio = abasSalvas();
+let nextId = inicio.tabs.length + 1;
 
 export const useApp = create<AppState>((set, get) => ({
   accounts: [],
@@ -64,8 +106,8 @@ export const useApp = create<AppState>((set, get) => ({
   tree: [],
   treeLoading: false,
   treeLoaded: false,
-  tabs: [],
-  active: null,
+  tabs: inicio.tabs,
+  active: inicio.active,
   busy: new Set(),
 
   reloadAccounts: async () => {
@@ -156,13 +198,36 @@ export const useApp = create<AppState>((set, get) => ({
   account: (id) => get().accounts.find((a) => a.id === id),
   colorOf: (id) => get().accounts.find((a) => a.id === id)?.color ?? "#94a3b8",
 
+  newChatTarget: () => {
+    const { active, tabs, tree, config } = get();
+    const daAba = (t: Tab | undefined) =>
+      t && (t.kind.kind === "chat" || t.kind.kind === "agents") ? { account: t.kind.target.account, project: t.kind.target.project } : null;
+    const ativa = daAba(tabs.find((t) => t.id === active));
+    if (ativa) return ativa;
+    const ultima = daAba([...tabs].reverse().find((t) => t.kind.kind === "chat"));
+    if (ultima) return ultima;
+    const conta = tree.find((a) => a.account === config?.default_account) ?? tree[0];
+    const p = conta?.projects[0];
+    return conta && p ? { account: conta.account, project: p.path } : null;
+  },
+
+  newChat: () => {
+    const alvo = get().newChatTarget();
+    if (alvo) get().open({ kind: "chat", target: { ...alvo, session: null } });
+  },
+
   activeAccount: () => {
     const { active, tabs } = get();
     if (active == null) return null;
     const t = tabs.find((x) => x.id === active);
-    return t?.kind.kind === "chat" ? t.kind.target.account : null;
+    return t?.kind.kind === "chat" || t?.kind.kind === "agents" ? t.kind.target.account : null;
   },
 }));
+
+// Grava a cada mudança de abas ou de aba ativa (só nessas: o resto do estado muda muito mais).
+useApp.subscribe((s, antes) => {
+  if (s.tabs !== antes.tabs || s.active !== antes.active) guardarAbas(s.tabs, s.active);
+});
 
 /** Título e cor de uma aba. Cor `null` = aba que não é de conversa. */
 export function tabLabel(kind: TabKind, colorOf: (id: string) => string): { title: string; color: string | null } {
@@ -180,5 +245,10 @@ export function tabLabel(kind: TabKind, colorOf: (id: string) => string): { titl
       return { title: "Contas", color: null };
     case "subagent":
       return { title: kind.ref.label, color: null };
+    case "agents":
+      return {
+        title: kind.target.session?.title ? `Agentes · ${kind.target.session.title}` : "Agentes",
+        color: colorOf(kind.target.account),
+      };
   }
 }
