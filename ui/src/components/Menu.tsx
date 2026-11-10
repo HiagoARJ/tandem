@@ -40,6 +40,7 @@ export function Menu({
   at,
   label,
   width = 240,
+  align = "end",
 }: {
   open: boolean;
   onClose: () => void;
@@ -48,6 +49,9 @@ export function Menu({
   anchor?: HTMLElement | null;
   /** Ponto da tela (clique direito). Tem prioridade sobre `anchor`. */
   at?: { x: number; y: number } | null;
+  /** Com `anchor`: `end` alinha pela borda direita dele (botões no canto direito, o padrão);
+   *  `start`, pela esquerda (botões no começo de uma linha, para o menu não invadir o vizinho). */
+  align?: "start" | "end";
   label?: string;
   width?: number;
 }) {
@@ -71,7 +75,7 @@ export function Menu({
       y = at.y;
     } else if (anchor) {
       const r = anchor.getBoundingClientRect();
-      x = r.right - width;
+      x = align === "start" ? r.left : r.right - width;
       y = r.bottom + 4;
       if (y + h > window.innerHeight - 8) y = r.top - h - 4;
     } else {

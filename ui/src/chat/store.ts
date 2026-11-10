@@ -618,10 +618,17 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       switchBilling: (id) => {
         const anterior = get().billing;
         const alvo = id && id !== account ? id : null;
-        if (alvo === anterior && get().started) return;
+        if (alvo === anterior) return;
+        const nome = (x: string) => useApp.getState().accounts.find((a) => a.id === x)?.name ?? x;
+        // Sem processo ainda: só anota. A próxima mensagem já sobe com o plano escolhido, e
+        // subir um processo agora, sem nada para mandar, seria trabalho à toa.
+        if (!get().started && !get().starting) {
+          set({ billing: alvo, rate: null });
+          toast.success(alvo ? `A próxima mensagem usa o plano da conta ${nome(alvo)}.` : `A próxima mensagem usa o plano da conta ${nome(account)}.`);
+          return;
+        }
         // O aviso de limite era da conta antiga; o processo novo manda o dele se houver.
         set({ billing: alvo, rate: null, started: false });
-        const nome = (x: string) => useApp.getState().accounts.find((a) => a.id === x)?.name ?? x;
         void garantirProcesso()
           .then(() => toast.success(alvo ? `Continuando com o plano da conta ${nome(alvo)}.` : `De volta ao plano da conta ${nome(account)}.`))
           .catch((e) => {

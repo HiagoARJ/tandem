@@ -23,7 +23,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRightLeft, Bot, Folder, Hash, MessageSquare, Network, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowRightLeft, Bot, Check, ChevronDown, Folder, Hash, MessageSquare, Network, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { listen, events } from "../lib/tauri";
@@ -32,6 +32,7 @@ import { pop, rowVariants, slide, viewVariants } from "../lib/motion";
 import { useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
 import { Button, IconButton } from "../components/Button";
+import { Menu, type MenuEntry } from "../components/Menu";
 import { EmptyState } from "../components/Glass";
 import { Segmented } from "../components/controls";
 import { Tooltip } from "../components/Tooltip";
@@ -288,8 +289,7 @@ function Cabecalho({
           {title}
         </h2>
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
-          <Dot color={cor} />
-          <span className="shrink-0 font-semibold text-fg-2">{nomeConta}</span>
+          <ContaDoPlano nomeConta={nomeConta} cor={cor} />
           <span aria-hidden>·</span>
           <Tooltip content={project}>
             <span className="ellipsis flex min-w-0 items-center gap-1">
@@ -360,6 +360,69 @@ function Cabecalho({
         )}
       </div>
     </header>
+  );
+}
+
+/**
+ * Conta da conversa no cabeçalho. Clicar escolhe qual PLANO a conversa consome, a qualquer
+ * momento (não só quando o limite estoura). A pasta, o histórico e a memória continuam os da
+ * conta dona; muda só a credencial com que o processo sobe (ver `switchBilling`).
+ */
+function ContaDoPlano({ nomeConta, cor }: { nomeConta: string; cor: string }) {
+  const conta = useChat((s) => s.account);
+  const billing = useChat((s) => s.billing);
+  const switchBilling = useChat((s) => s.switchBilling);
+  const contas = useApp((s) => s.accounts);
+  const [aberto, setAberto] = useState(false);
+  const botao = useRef<HTMLButtonElement>(null);
+  const pagando = billing ?? conta;
+  const pagador = contas.find((a) => a.id === pagando);
+
+  const itens: MenuEntry[] = [
+    ...contas.map((a): MenuEntry => {
+      const dona = a.id === conta;
+      const semLogin = !dona && !hasLogin(a);
+      return {
+        icon: a.id === pagando ? Check : undefined,
+        disabled: semLogin,
+        onSelect: () => switchBilling(dona ? null : a.id),
+        label: (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Dot color={a.color} />
+            <span className="ellipsis">{a.name}</span>
+            {dona && <span className="shrink-0 text-2xs text-muted">dona da pasta</span>}
+            {semLogin && <span className="shrink-0 text-2xs text-muted">sem login</span>}
+          </span>
+        ),
+      };
+    }),
+    "sep",
+    { label: <span className="text-2xs text-muted">Muda só quem paga. O histórico continua nesta pasta.</span>, disabled: true, onSelect: () => undefined },
+  ];
+
+  return (
+    <>
+      <button
+        ref={botao}
+        type="button"
+        onClick={() => setAberto((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={aberto}
+        title="Escolher qual plano esta conversa consome"
+        className="press -mx-1 flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 font-semibold text-fg-2 hover:bg-row-hover hover:text-fg"
+      >
+        <Dot color={cor} />
+        {nomeConta}
+        {billing && pagador && (
+          <span className="flex items-center gap-1 font-normal text-accent-text">
+            <ArrowRightLeft size={11} />
+            plano {pagador.name}
+          </span>
+        )}
+        <ChevronDown size={11} className="text-muted" />
+      </button>
+      <Menu open={aberto} anchor={botao.current} onClose={() => setAberto(false)} items={itens} label="Plano desta conversa" width={300} align="start" />
+    </>
   );
 }
 
