@@ -925,6 +925,8 @@ pub async fn chat_start<R: Runtime>(
         effort: effort.filter(|e| !e.is_empty()),
         // Sem isso o texto do raciocínio chega vazio.
         thinking_display: Some("summarized".into()),
+        // Raciocínio e descrições de ferramenta no idioma do usuário, não só a resposta.
+        extra_args: cfg.language_prompt().map(|p| vec!["--append-system-prompt".into(), p]).unwrap_or_default(),
         ..Default::default()
     };
 

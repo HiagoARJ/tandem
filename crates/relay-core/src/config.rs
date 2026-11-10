@@ -146,12 +146,21 @@ pub struct Config {
     /// Tema e nível de efeitos da interface (ver [`UiPrefs`]).
     #[serde(default)]
     pub ui: UiPrefs,
+    /// Idioma em que o Claude deve raciocinar e descrever o que faz (ver [`Config::language_prompt`]).
+    /// Vazio = não pedir nada, e o modelo escolhe (costuma pensar em inglês).
+    #[serde(default = "default_language")]
+    pub language: String,
+}
+
+fn default_language() -> String {
+    "português do Brasil".into()
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             default_account: "pessoal".into(),
+            language: default_language(),
             claude_path: None,
             accounts: vec![Account {
                 id: "pessoal".into(),
@@ -212,6 +221,20 @@ pub fn config_path() -> PathBuf {
 }
 
 impl Config {
+    /// Instrução acrescentada ao prompt de sistema do CLI (`--append-system-prompt`).
+    ///
+    /// Sem ela a resposta já sai no idioma do usuário, mas o raciocínio (os blocos
+    /// "Pensamento") e a descrição das chamadas de ferramenta saem em inglês, e são
+    /// justamente o que a tela mostra enquanto o Claude trabalha.
+    pub fn language_prompt(&self) -> Option<String> {
+        let l = self.language.trim();
+        (!l.is_empty()).then(|| {
+            format!(
+                "Escreva em {l} tudo o que o usuário lê: as respostas, o seu raciocínio (thinking) e o campo                  `description` das chamadas de ferramenta. Código, comandos, nomes de arquivo e identificadores                  ficam como estão."
+            )
+        })
+    }
+
     /// Carrega o arquivo ou devolve a configuração inicial (só a conta pessoal).
     pub fn load_or_default() -> Result<Self> {
         let p = config_path();
