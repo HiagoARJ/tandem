@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { api, errMsg, events, listen } from "../lib/tauri";
 import { ageMs, lines, resetIn } from "../lib/format";
 import { hasLogin, identityLabel, type AccountView, type MigrateProgress } from "../lib/types";
+import { money } from "../dashboard/fmt";
 import { useEffectiveLimits } from "../dashboard/store";
 import { fail, useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
@@ -296,8 +297,14 @@ function AccountCard({ account: a, index }: { account: AccountView; index: numbe
           <LimitRow
             label="Créditos extras"
             percent={l.extra.percent}
-            hint={`${l.extra.used.toFixed(2)}/${l.extra.limit.toFixed(2)} ${l.extra.currency} · ${
-              l.extra.enabled ? "ativado" : `desativado (${l.extra.disabled_reason ?? "-"})`
+            hint={`${money(l.extra.used, l.extra.currency)} de ${money(l.extra.limit, l.extra.currency)} · ${
+              l.extra.enabled
+                ? "ativado"
+                : l.extra.disabled_reason === "out_of_credits"
+                  ? "desativado (sem créditos)"
+                  : l.extra.disabled_reason
+                    ? `desativado (${l.extra.disabled_reason})`
+                    : "desativado"
             }`}
           />
         )}

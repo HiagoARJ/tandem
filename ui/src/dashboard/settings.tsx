@@ -67,7 +67,7 @@ export function ExportPanel({ filters }: { filters: FilterState }) {
           </Field>
         </div>
         <Field label="Arquivo (vazio = pasta Downloads)">
-          <TextInput value={caminho} onChange={(e) => setCaminho(e.target.value)} placeholder="C:\\Users\\voce\\Downloads\\consumo.csv" />
+          <TextInput value={caminho} onChange={(e) => setCaminho(e.target.value)} placeholder={"C:\\Users\\voce\\Downloads\\consumo.csv"} />
         </Field>
         <ButtonRow>
           <Button variant="secondary" icon={Download} onClick={() => void exportar()} loading={ocupado}>

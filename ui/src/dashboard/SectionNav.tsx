@@ -141,7 +141,8 @@ export function SectionNav({ secoes, resumo, chave }: { secoes: SecaoNav[]; resu
         type="button"
         onClick={() => irPara("consumo-filtros", !reduced)}
         title="Ir para os filtros"
-        className="press inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs text-fg-2 hover:bg-row-hover"
+        // `sticky right-0` com fundo: as seções rolam por baixo e o recorte fica sempre inteiro.
+        className="press sticky right-0 inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm bg-[var(--glass-tint)] px-2.5 py-1 text-xs text-fg-2 hover:bg-surface-4"
       >
         <Filter size={12} />
         {resumo}
