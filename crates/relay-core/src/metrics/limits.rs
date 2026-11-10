@@ -57,9 +57,11 @@ pub struct Limits {
 }
 
 /// (tipo, rótulo, rótulo curto, horas da janela).
-pub const KINDS: [(&str, &str, &str, f64); 6] = [
+pub const KINDS: [(&str, &str, &str, f64); 7] = [
     ("five_hour", "Sessão (5h)", "5h", 5.0),
     ("seven_day", "Semanal (todos os modelos)", "semanal", 168.0),
+    // A semanal contando também o uso extra (créditos), que a API passou a mandar à parte.
+    ("seven_day_overage_included", "Semanal (com uso extra)", "semanal + extra", 168.0),
     ("seven_day_opus", "Semanal Opus", "semanal Opus", 168.0),
     ("seven_day_sonnet", "Semanal Sonnet", "semanal Sonnet", 168.0),
     ("seven_day_oauth_apps", "Semanal apps", "semanal apps", 168.0),
@@ -70,8 +72,30 @@ pub const KINDS: [(&str, &str, &str, f64); 6] = [
 pub fn kind_info(kind: &str) -> (String, String, f64) {
     match KINDS.iter().find(|k| k.0 == kind) {
         Some(k) => (k.1.into(), k.2.into(), k.3),
-        None => (kind.into(), kind.replace('_', " "), if kind.contains("five") { 5.0 } else { 168.0 }),
+        None => {
+            let (label, short) = humanize_kind(kind);
+            (label, short, if kind.starts_with("five_hour") { 5.0 } else { 168.0 })
+        }
     }
+}
+
+/// Rótulo legível para um tipo de janela que a tabela ainda não conhece.
+///
+/// A API acrescenta janelas sem aviso (`seven_day_overage_included` chegou assim), e mostrar o
+/// identificador cru na tela é pior do que um rótulo aproximado: `seven_day_<resto>` vira
+/// "Semanal (<resto>)", `five_hour_<resto>` vira "Sessão de 5h (<resto>)".
+fn humanize_kind(kind: &str) -> (String, String) {
+    let resto = |p: &str| kind.strip_prefix(p).map(|r| r.trim_start_matches('_').replace('_', " ")).filter(|r| !r.is_empty());
+    if let Some(r) = resto("seven_day") {
+        return (format!("Semanal ({r})"), format!("semanal {r}"));
+    }
+    if let Some(r) = resto("five_hour") {
+        return (format!("Sessão de 5h ({r})"), format!("5h {r}"));
+    }
+    let t = kind.replace('_', " ");
+    let mut c = t.chars();
+    let label = c.next().map(|p| p.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    (label, t)
 }
 
 /// Posição do tipo na ordem de exibição.
@@ -569,6 +593,17 @@ pub fn new_alerts(store: &Store, l: &Limits, thresholds: &[u8]) -> Result<Vec<(W
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tipo de janela que a tabela não conhece nunca aparece cru na tela.
+    #[test]
+    fn unknown_window_kinds_get_a_readable_label() {
+        assert_eq!(kind_info("seven_day_overage_included").0, "Semanal (com uso extra)");
+        assert_eq!(kind_info("seven_day_haiku").0, "Semanal (haiku)");
+        assert_eq!(kind_info("five_hour_extra").0, "Sessão de 5h (extra)");
+        assert_eq!(kind_info("five_hour_extra").2, 5.0);
+        assert_eq!(kind_info("monthly_cap").0, "Monthly cap");
+        assert!(!kind_info("seven_day_xyz_abc").0.contains('_'));
+    }
     use serde_json::json;
 
     fn sample(pct5: f64, fetched: i64) -> Value {

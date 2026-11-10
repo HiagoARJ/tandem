@@ -690,7 +690,7 @@ export const EXPORT_TABLES: { value: ExportTable; label: string }[] = [
    ============================================================================================= */
 
 /** Mesma ordem de `limits::KINDS` no Rust. */
-const KIND_ORDER = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork"];
+const KIND_ORDER = ["five_hour", "seven_day", "seven_day_overage_included", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork"];
 
 export function kindOrder(kind: string): number {
   const i = KIND_ORDER.indexOf(kind);
