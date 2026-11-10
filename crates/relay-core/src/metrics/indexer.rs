@@ -18,7 +18,7 @@
 //! por quem chamou, em uma transação por lote. É mais rápido que uma conexão por thread
 //! porque o SQLite serializa escritas de qualquer forma (WAL), e evita `SQLITE_BUSY`.
 
-use super::attribution::{dedup_key, OwnerState, OwnerTracker};
+use super::attribution::{dedup_key, OwnerState, OwnerTracker, Via};
 use super::limits::parse_limit_hit;
 use super::{Tokens, UsageEvent};
 use crate::config::Account;
@@ -394,6 +394,9 @@ fn score(e: &RawEvent, owner: &OwnerState) -> i64 {
 
 fn write_batches(store: &Store, batches: &[Batch]) -> Result<IndexStats> {
     let mut st = IndexStats::default();
+    // Trechos de plano emprestado: valem por cima do que a transcrição declara, porque ali o
+    // CLI não deixou rastro nenhum de qual credencial usou.
+    let emprestados = store.borrows()?;
     let tx = store.conn.unchecked_transaction()?;
     {
         let mut ins_ev = tx.prepare_cached(
@@ -432,6 +435,13 @@ fn write_batches(store: &Store, batches: &[Batch]) -> Result<IndexStats> {
                 st.bytes_read += b.bytes;
             }
             for (e, owner) in &b.events {
+                let emprestado = e
+                    .session
+                    .as_deref()
+                    .and_then(|s| emprestados.get(s))
+                    .and_then(|v| v.iter().find(|(_, _, de, ate)| e.ts >= *de && e.ts < *ate))
+                    .map(|(acct, org, _, _)| OwnerState { acct: acct.clone(), org: org.clone(), via: Via::Lent });
+                let owner = emprestado.as_ref().unwrap_or(owner);
                 let t = e.tokens;
                 let n = ins_ev.execute(params![
                     b.dedup,
@@ -649,6 +659,63 @@ mod tests {
         // O offset parou antes da linha incompleta: ela entra quando for completada.
         let stt = store.file_state("a", &f.to_string_lossy()).unwrap().unwrap();
         assert!(stt.offset < stt.size);
+    }
+
+    /// Plano emprestado: o trecho em que o Relay rodou a conversa com a credencial de outra
+    /// conta vai para QUEM PAGOU, mesmo com a transcrição declarando a dona da pasta. Fora do
+    /// trecho, vale o que a transcrição diz. (O CLI não deixa rastro da credencial emprestada,
+    /// então sem isto o uso emprestado contava para a conta errada.)
+    #[test]
+    fn borrowed_plan_goes_to_the_payer() {
+        let dir = tempfile::tempdir().unwrap();
+        let acc = account(dir.path());
+        let pd = dir.path().join("projects").join("c--p");
+        std::fs::create_dir_all(&pd).unwrap();
+        let mut w = std::fs::File::create(pd.join("s1.jsonl")).unwrap();
+        // A dona da pasta declarada no começo, como o CLI faz.
+        writeln!(
+            w,
+            r#"{{"type":"attachment","attachment":{{"type":"credential_org","organizationUuid":"org-dona"}},"timestamp":"2026-11-01T09:59:00Z"}}"#
+        )
+        .unwrap();
+        writeln!(w, "{}", line("m1", "r1", "2026-11-01T10:00:00Z", 10, None)).unwrap(); // antes do empréstimo
+        writeln!(w, "{}", line("m2", "r2", "2026-11-01T11:00:00Z", 20, Some("Bash"))).unwrap(); // durante
+        writeln!(w, "{}", line("m3", "r3", "2026-11-01T13:00:00Z", 30, None)).unwrap(); // depois de voltar
+        drop(w);
+
+        let store = Store::memory().unwrap();
+        let t = |h: &str| chrono::DateTime::parse_from_rfc3339(&format!("2026-11-01T{h}Z")).unwrap().timestamp();
+        store.open_borrow("s1", "acc-pagou", "org-pagou", t("10:30:00")).unwrap();
+        store.close_borrow("s1", t("12:00:00")).unwrap();
+        index_account(&store, &acc).unwrap();
+
+        let donos: Vec<(i64, String, String, String)> = store
+            .conn
+            .prepare("SELECT output, own_acct, own_org, via FROM usage_events ORDER BY ts")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(donos[0], (10, "".into(), "org-dona".into(), "org".into()));
+        assert_eq!(donos[1], (20, "acc-pagou".into(), "org-pagou".into(), "lent".into()));
+        assert_eq!(donos[2], (30, "".into(), "org-dona".into(), "org".into()));
+        // A ferramenta chamada no trecho emprestado também vai para quem pagou.
+        let via: String = store.conn.query_row("SELECT via FROM tool_uses", [], |r| r.get(0)).unwrap();
+        assert_eq!(via, "lent");
+        // E o trecho emprestado é declarado, não palpite.
+        assert!(Via::Lent.declared());
+    }
+
+    /// Um trecho que ficou aberto (app encerrado à força) é fechado quando outro começa.
+    #[test]
+    fn open_borrow_closes_a_dangling_one() {
+        let store = Store::memory().unwrap();
+        store.open_borrow("s1", "a1", "o1", 100).unwrap();
+        store.open_borrow("s1", "a2", "o2", 200).unwrap();
+        let mut v = store.borrows().unwrap().remove("s1").unwrap();
+        v.sort_by_key(|x| x.2);
+        assert_eq!(v, vec![("a1".into(), "o1".into(), 100, 200), ("a2".into(), "o2".into(), 200, i64::MAX)]);
     }
 
     #[test]

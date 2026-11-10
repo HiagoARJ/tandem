@@ -91,6 +91,13 @@ export interface ChatState {
   models: ModelView[];
   capsLoading: boolean;
   bypassAllowed: boolean;
+  /**
+   * Plano emprestado: id da conta cuja credencial o processo usa, sem sair da pasta (e do
+   * histórico) desta conversa. `null` = o plano da própria conta. Vale até a aba fechar.
+   */
+  billing: string | null;
+  /** Quando o token emprestado expira (ms). Depois disso a conversa precisa reiniciar. */
+  billingExpires: number | null;
   stderr: string[];
   rate: RateInfo | null;
   loadError: string | null;
@@ -115,6 +122,8 @@ export interface ChatState {
   changeModel: (v: string) => void;
   changeEffort: (v: string) => void;
   restart: () => void;
+  /** Reinicia a conversa consumindo o plano de `id` (`null` = volta ao da própria conta). */
+  switchBilling: (id: string | null) => void;
   loadCaps: () => void;
   loadHistory: () => void;
   loadSubagents: () => void;
@@ -222,7 +231,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
     const subirProcesso = async (): Promise<void> => {
       set({ starting: true });
       const vazio = (s: string) => (s ? s : null);
-      const { model, mode, effort, sessionId, title } = get();
+      const { model, mode, effort, sessionId, title, billing } = get();
       try {
         const info = await chatApi.start({
           tab_id: tabKey,
@@ -234,6 +243,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
           effort: vazio(effort),
           // "Nova conversa" não é título de verdade: o backend usa isto só em notificação.
           title: title === "Nova conversa" ? null : title,
+          billing_account: billing,
         });
         set({
           starting: false,
@@ -241,6 +251,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
           exited: null,
           stderr: [],
           bypassAllowed: info.bypass_allowed,
+          billingExpires: info.billing_expires_ms,
           ...(info.permission_mode ? { mode: info.permission_mode } : null),
           ...(info.session_id ? { sessionId: info.session_id } : null),
           ...(info.model ? { actualModel: info.model } : null),
@@ -389,6 +400,8 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
       models: [],
       capsLoading: false,
       bypassAllowed: false,
+      billing: null,
+      billingExpires: null,
       stderr: [],
       rate: null,
       loadError: null,
@@ -600,6 +613,22 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
         void garantirProcesso()
           .then(() => toast.success("Processo do Claude reiniciado."))
           .catch((e) => falhar("Reiniciar", e));
+      },
+
+      switchBilling: (id) => {
+        const anterior = get().billing;
+        const alvo = id && id !== account ? id : null;
+        if (alvo === anterior && get().started) return;
+        // O aviso de limite era da conta antiga; o processo novo manda o dele se houver.
+        set({ billing: alvo, rate: null, started: false });
+        const nome = (x: string) => useApp.getState().accounts.find((a) => a.id === x)?.name ?? x;
+        void garantirProcesso()
+          .then(() => toast.success(alvo ? `Continuando com o plano da conta ${nome(alvo)}.` : `De volta ao plano da conta ${nome(account)}.`))
+          .catch((e) => {
+            // Não deixa a aba dizer que usa um plano que o processo não conseguiu pegar.
+            set({ billing: anterior });
+            falhar("Trocar de plano", e);
+          });
       },
 
       /** Comandos, modelos e bypass. Uma vez por aba; pode sondar o CLI sem gastar tokens. */

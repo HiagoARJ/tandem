@@ -226,6 +226,8 @@ export function viaLabel(via: string): string {
       return "dono declarado (conta)";
     case "org":
       return "dono declarado (organização)";
+    case "lent":
+      return "plano emprestado de outra conta";
     case "folder":
       return "palpite pela pasta (estimativa)";
     default:

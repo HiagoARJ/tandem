@@ -90,6 +90,8 @@ export const chatApi = {
     permission_mode?: string | null;
     effort?: string | null;
     title?: string | null;
+    /** Conta cujo plano usar, sem sair da pasta (e do histórico) desta conversa. */
+    billing_account?: string | null;
   }) =>
     invoke<StartInfo>("chat_start", {
       tab_id: a.tab_id,
@@ -100,6 +102,7 @@ export const chatApi = {
       permission_mode: a.permission_mode ?? null,
       effort: a.effort ?? null,
       title: a.title ?? null,
+      billing_account: a.billing_account ?? null,
     }),
 
   /** Envia texto e imagens. Devolve o item do usuário já renderizado. */

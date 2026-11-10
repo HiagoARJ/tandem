@@ -68,7 +68,14 @@ const EXIT_STDERR_LINES: usize = 20;
 /// Uma conversa com processo (vivo ou que já terminou, até a aba reiniciar ou fechar).
 struct Live {
     tab_id: String,
+    /// Conta DONA da pasta: é na pasta de configuração dela que o histórico é gravado.
     account: String,
+    /// Conta cujo PLANO esta conversa consome. Igual a `account`, a não ser que o usuário
+    /// tenha emprestado o plano de outra conta (ver [`borrowed_token`]).
+    billing: String,
+    /// Plano emprestado: identidade `(accountUuid, organizationUuid)` de quem paga, para o
+    /// registro `borrowed_plans` (o CLI não grava na transcrição de quem era a credencial).
+    lent: Option<(String, String)>,
     cwd: String,
     /// `--resume` usado ao iniciar (conversa existente). `None` = conversa nova.
     resumed: Option<String>,
@@ -83,6 +90,8 @@ struct LiveState {
     busy: bool,
     /// A UI já recebeu `session` com o caminho do `.jsonl` (só conversas novas).
     announced: bool,
+    /// O trecho de plano emprestado desta sessão já foi aberto em `borrowed_plans`.
+    borrow_open: bool,
 }
 
 /// Comandos/skills e modelos de uma conta (do `initialize` e do `system/init`).
@@ -813,6 +822,7 @@ impl<R: Runtime> Pump<R> {
         match ev {
             EngineEvent::Init(info) => {
                 store_caps(&self.app, &self.live.account, &self.live.handle);
+                borrow_ledger(&self.app, &self.live, &info.session_id, true);
                 self.emit(ChatEvent::Init {
                     session_id: info.session_id,
                     model: info.model,
@@ -843,7 +853,7 @@ impl<R: Runtime> Pump<R> {
             EngineEvent::PermissionCancelled { request_id } => self.emit(ChatEvent::PermissionCancelled { request_id }),
             EngineEvent::Result(r) => self.result(r),
             EngineEvent::RateLimit(v) => {
-                let _ = self.app.emit(events::RATE_LIMIT, json!({ "account": self.live.account, "raw": v }));
+                let _ = self.app.emit(events::RATE_LIMIT, json!({ "account": self.live.billing, "raw": v }));
                 let info = v.get("rate_limit_info").cloned().unwrap_or(Value::Null);
                 self.emit(ChatEvent::RateLimit {
                     status: s(&info, "status").unwrap_or("").to_string(),
@@ -855,6 +865,9 @@ impl<R: Runtime> Pump<R> {
             EngineEvent::System { subtype, raw } => self.system(&subtype, &raw),
             EngineEvent::Stderr(line) | EngineEvent::NonJson(line) => self.emit(ChatEvent::Stderr { line }),
             EngineEvent::Exited(code) => {
+                if let Some(sid) = self.live.handle.session_id() {
+                    borrow_ledger(&self.app, &self.live, &sid, false);
+                }
                 state::lock(&self.live.st).busy = false;
                 let tail = self.live.handle.stderr_tail();
                 let stderr = tail[tail.len().saturating_sub(EXIT_STDERR_LINES)..].to_vec();
@@ -877,6 +890,10 @@ pub struct StartInfo {
     pub permission_mode: Option<String>,
     pub pid: Option<u32>,
     pub bypass_allowed: bool,
+    /// Conta cujo plano esta conversa consome (a dona da pasta, ou a emprestada).
+    pub billing_account: String,
+    /// Plano emprestado: quando o token de acesso emprestado expira (ms desde a época).
+    pub billing_expires_ms: Option<i64>,
 }
 
 /// Inicia o processo do Claude para a aba (substitui um anterior da mesma aba).
@@ -896,6 +913,7 @@ pub async fn chat_start<R: Runtime>(
     effort: Option<String>,
     title: Option<String>,
     force_account: Option<bool>,
+    billing_account: Option<String>,
 ) -> CmdResult<StartInfo> {
     let cfg: Config = state::config(&app);
     let acc = cfg.account(&account).cloned().ok_or_else(|| fail(format!("conta '{account}' não existe")))?;
@@ -916,6 +934,25 @@ pub async fn chat_start<R: Runtime>(
     if mode == PermissionMode::BypassPermissions && !allow_bypass {
         return Err(fail("o modo bypass está desativado nas configurações desta conta"));
     }
+    // Plano emprestado: a conversa continua NA MESMA pasta (mesmo histórico, mesma memória,
+    // mesmo `--resume`), mas o processo sobe com a credencial de outra conta.
+    let billing = billing_account.filter(|b| !b.is_empty() && *b != account);
+    let mut env = vec![];
+    let mut billing_expires_ms = None;
+    let mut lent = None;
+    if let Some(b) = &billing {
+        let other = cfg.account(b).ok_or_else(|| fail(format!("conta '{b}' não existe")))?;
+        let (token, expira) = borrowed_token(other)?;
+        env.push(("CLAUDE_CODE_OAUTH_TOKEN".to_string(), token));
+        billing_expires_ms = Some(expira);
+        // Sem a identidade de quem paga, o painel de Consumo contaria esse uso para a dona da
+        // pasta. Melhor recusar do que contar errado em silêncio.
+        let id = relay_core::accounts::read_json(&other.global_json()).ok().as_ref().and_then(relay_core::accounts::identity_from_oauth);
+        let (Some(acct), Some(org)) = (id.as_ref().and_then(|i| i.account_uuid.clone()), id.and_then(|i| i.organization_uuid)) else {
+            return Err(fail(format!("não achei a identidade da conta '{}' (oauthAccount). Refaça o login dela em Contas.", other.name)));
+        };
+        lent = Some((acct, org));
+    }
     let opts = SpawnOptions {
         cwd: PathBuf::from(&cwd),
         resume: resume.clone().filter(|r| !r.is_empty()),
@@ -927,6 +964,7 @@ pub async fn chat_start<R: Runtime>(
         thinking_display: Some("summarized".into()),
         // Raciocínio e descrições de ferramenta no idioma do usuário, não só a resposta.
         extra_args: cfg.language_prompt().map(|p| vec!["--append-system-prompt".into(), p]).unwrap_or_default(),
+        env,
         ..Default::default()
     };
 
@@ -939,12 +977,19 @@ pub async fn chat_start<R: Runtime>(
     let live = Arc::new(Live {
         tab_id: tab_id.clone(),
         account: account.clone(),
+        billing: billing.clone().unwrap_or_else(|| account.clone()),
+        lent,
         cwd: cwd.clone(),
         resumed: opts.resume.clone(),
         handle: handle.clone(),
         st: Mutex::new(LiveState { title, ..Default::default() }),
     });
     store_caps(&app, &account, &handle);
+    // Conversa retomada: o id já é conhecido, então o registro de quem paga começa agora. Numa
+    // conversa nova ele começa no `system/init`, que traz o id escolhido pelo CLI.
+    if let Some(sid) = handle.session_id() {
+        borrow_ledger(&app, &live, &sid, true);
+    }
     // Outra chamada pode ter iniciado a mesma aba enquanto esperávamos o `initialize`.
     if let Some(prev) = state::lock(&chats(&app).live).insert(tab_id.clone(), live.clone()) {
         tauri::async_runtime::spawn(async move { prev.handle.shutdown(CLOSE_GRACE).await });
@@ -967,7 +1012,65 @@ pub async fn chat_start<R: Runtime>(
         permission_mode: handle.permission_mode(),
         pid: handle.pid(),
         bypass_allowed: allow_bypass,
+        billing_account: billing.unwrap_or_else(|| account.clone()),
+        billing_expires_ms,
     })
+}
+
+/// Mantém o registro `borrowed_plans` de quem paga cada trecho de `session`.
+///
+/// `starting`: o processo subiu. Com plano emprestado, abre um trecho (uma vez por processo);
+/// com o próprio plano, fecha qualquer trecho que tenha ficado aberto (app encerrado à força
+/// no meio de uma conversa emprestada). `!starting`: o processo saiu, fecha o trecho.
+/// Falhar aqui não pode derrubar a conversa: no pior caso o Consumo erra a conta desse trecho.
+fn borrow_ledger<R: Runtime>(app: &AppHandle<R>, live: &Live, session: &str, starting: bool) {
+    if session.is_empty() {
+        return;
+    }
+    let agora = chrono::Utc::now().timestamp();
+    let r = match (&live.lent, starting) {
+        (Some((acct, org)), true) => {
+            let mut st = state::lock(&live.st);
+            if st.borrow_open {
+                return;
+            }
+            st.borrow_open = true;
+            drop(st);
+            state::with_store(app, |s| s.open_borrow(session, acct, org, agora))
+        }
+        _ => state::with_store(app, |s| s.close_borrow(session, agora)),
+    };
+    if let Err(e) = r {
+        eprintln!("aviso: não deu para registrar o plano emprestado de {session}: {e:#}");
+    }
+}
+
+/// Folga mínima de validade para emprestar um token: menos que isso e a conversa cairia logo.
+const BORROW_MIN_MS: i64 = 5 * 60_000;
+
+/// Token de acesso da conta `acc`, para uma conversa de OUTRA pasta consumir o plano dela.
+///
+/// Só o token de ACESSO, nunca o de renovação. O CLI o recebe por `CLAUDE_CODE_OAUTH_TOKEN`,
+/// usa e não grava em lugar nenhum: a pasta dona da conversa continua com o próprio login, e
+/// cada pasta segue renovando o seu. Duas pastas girando o mesmo refresh token deslogariam
+/// uma delas — por isso o Relay nunca renova por conta própria.
+///
+/// O custo: o token emprestado vale o que ainda resta dele (cerca de horas). Quando expira, a
+/// conversa precisa ser reiniciada, e o reinício relê a credencial já renovada pela conta dona.
+fn borrowed_token(acc: &Account) -> CmdResult<(String, i64)> {
+    let p = acc.dir().join(".credentials.json");
+    let sem_login = || fail(format!("a conta '{}' não tem login nesta máquina. Faça login nela em Contas e tente de novo.", acc.name));
+    let v = relay_core::accounts::read_json(&p).map_err(|_| sem_login())?;
+    let o = v.get("claudeAiOauth").ok_or_else(sem_login)?;
+    let token = s(o, "accessToken").filter(|t| !t.is_empty()).ok_or_else(sem_login)?;
+    let expira = o.get("expiresAt").and_then(Value::as_i64).unwrap_or(0);
+    if expira < chrono::Utc::now().timestamp_millis() + BORROW_MIN_MS {
+        return Err(fail(format!(
+            "a credencial da conta '{}' expirou ou está para expirar. Use uma conversa dessa conta (ou refaça o login dela em Contas) para renovar, e tente de novo.",
+            acc.name
+        )));
+    }
+    Ok((token.to_string(), expira))
 }
 
 /// Imagem anexada pela UI (base64 sem o prefixo `data:`).

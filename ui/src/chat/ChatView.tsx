@@ -23,11 +23,11 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, Folder, Hash, MessageSquare, Network, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowRightLeft, Bot, Folder, Hash, MessageSquare, Network, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { listen, events } from "../lib/tauri";
-import { touches, type SessionRef, type SessionsChanged } from "../lib/types";
+import { hasLogin, touches, type SessionRef, type SessionsChanged } from "../lib/types";
 import { pop, rowVariants, slide, viewVariants } from "../lib/motion";
 import { useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
@@ -374,6 +374,19 @@ function Avisos() {
   const dismissExit = useChat((s) => s.dismissExit);
   const dismissRate = useChat((s) => s.dismissRate);
   const [verStderr, setVerStderr] = useState(false);
+  // Plano emprestado (continuar a conversa consumindo o plano de outra conta).
+  const conta = useChat((s) => s.account);
+  const billing = useChat((s) => s.billing);
+  const billingExpires = useChat((s) => s.billingExpires);
+  const switchBilling = useChat((s) => s.switchBilling);
+  const contas = useApp((s) => s.accounts);
+  const nome = (id: string) => contas.find((a) => a.id === id)?.name ?? id;
+  // Para onde dá para ir: contas com login que não são a que está pagando agora.
+  const alternativas = contas.filter((a) => a.id !== (billing ?? conta) && a.id !== conta && hasLogin(a));
+  const expira =
+    billingExpires != null
+      ? ` · credencial emprestada válida até ${new Date(billingExpires).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+      : "";
 
   const tipoDoLimite =
     rate?.limit_type === "five_hour"
@@ -459,7 +472,41 @@ function Avisos() {
             <span className="min-w-0 flex-1">
               {bloqueado ? `Limite ${tipoDoLimite} atingido${porcento}${reinicia}` : `Limite ${tipoDoLimite} perto do fim:${porcento} usado${reinicia}`}
             </span>
+            {alternativas.map((a) => (
+              <Button
+                key={a.id}
+                variant="secondary"
+                size="xs"
+                icon={ArrowRightLeft}
+                onClick={() => switchBilling(a.id)}
+                title={`Reinicia esta conversa usando o plano da conta ${a.name}. O histórico continua aqui, sem cópia.`}
+              >
+                Continuar com {a.name}
+              </Button>
+            ))}
             <IconButton icon={X} label="Dispensar o aviso de limite" size={22} onClick={dismissRate} />
+          </div>
+        </motion.div>
+      )}
+
+      {billing && (
+        <motion.div
+          key="plano"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={pop}
+          className="shrink-0 overflow-hidden"
+        >
+          <div className="mx-5 mt-2 flex items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-fg-2">
+            <ArrowRightLeft size={14} className="shrink-0 text-accent-text" />
+            <span className="min-w-0 flex-1">
+              Usando o plano da conta <strong className="text-fg">{nome(billing)}</strong>. O histórico continua em {nome(conta)}
+              {expira}.
+            </span>
+            <Button variant="secondary" size="xs" onClick={() => switchBilling(null)}>
+              Voltar para {nome(conta)}
+            </Button>
           </div>
         </motion.div>
       )}

@@ -31,6 +31,9 @@ pub enum Via {
     Owner,
     /// Fronteira `credential_org`: a organização trocou no meio da conversa.
     Org,
+    /// Plano emprestado: o Relay subiu a conversa com a credencial de OUTRA conta. O CLI não
+    /// registra isso na transcrição, então a fonte é o próprio app (`borrowed_plans`).
+    Lent,
     /// Sem informação na transcrição: palpite pela regra de pasta (uso **estimado**).
     Folder,
 }
@@ -40,6 +43,7 @@ impl Via {
         match self {
             Via::Owner => "owner",
             Via::Org => "org",
+            Via::Lent => "lent",
             Via::Folder => "folder",
         }
     }
@@ -48,6 +52,7 @@ impl Via {
         match s {
             "owner" => Via::Owner,
             "org" => Via::Org,
+            "lent" => Via::Lent,
             _ => Via::Folder,
         }
     }
@@ -62,6 +67,7 @@ impl Via {
         match self {
             Via::Owner => "dono declarado",
             Via::Org => "troca de organização",
+            Via::Lent => "plano emprestado",
             Via::Folder => "estimado pela pasta",
         }
     }

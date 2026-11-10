@@ -116,6 +116,10 @@ export interface StartInfo {
   permission_mode: string | null;
   pid: number | null;
   bypass_allowed: boolean;
+  /** Conta cujo plano a conversa consome: a dona da pasta, ou a que emprestou o plano. */
+  billing_account: string;
+  /** Plano emprestado: quando o token emprestado expira (ms). `null` = plano da própria conta. */
+  billing_expires_ms: number | null;
 }
 
 /** Slash command ou skill para o menu `/` do composer. */

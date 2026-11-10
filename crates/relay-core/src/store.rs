@@ -10,6 +10,7 @@
 
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashMap;
 use std::path::Path;
 
 pub struct Store {
@@ -92,6 +93,16 @@ CREATE TABLE IF NOT EXISTS limit_hits (
     kind TEXT NOT NULL, resets_at INTEGER NOT NULL, own_acct TEXT NOT NULL DEFAULT '',
     own_org TEXT NOT NULL DEFAULT '', account TEXT NOT NULL, ts INTEGER NOT NULL,
     PRIMARY KEY (kind, resets_at, own_acct, own_org, account)
+);
+
+-- Plano emprestado: trechos de uma conversa que o Relay rodou com a credencial de OUTRA conta
+-- (a conversa fica na pasta dela, mas quem pagou foi a outra). O CLI não registra no transcript
+-- de quem era a credencial, então quem guarda é o app. NÃO é tabela de índice: não dá para
+-- reconstruir a partir das transcrições, por isso sobrevive à troca de INDEX_VERSION.
+-- `own_*` = identidade de quem pagou; `to_ts` NULL = ainda aberto. Tempos em segundos.
+CREATE TABLE IF NOT EXISTS borrowed_plans (
+    session TEXT NOT NULL, own_acct TEXT NOT NULL, own_org TEXT NOT NULL,
+    from_ts INTEGER NOT NULL, to_ts INTEGER, PRIMARY KEY (session, from_ts)
 );
 
 CREATE TABLE IF NOT EXISTS limit_snapshots (
@@ -189,6 +200,38 @@ impl Store {
         self.conn.execute_batch(SCHEMA)?;
         self.set_meta("index_version", &INDEX_VERSION.to_string())?;
         Ok(())
+    }
+
+    /// Abre um trecho de plano emprestado em `session` a partir de `from_ts`, pago pela
+    /// identidade `(acct, org)`. Fecha antes qualquer trecho que tenha ficado aberto (app
+    /// encerrado à força), para dois trechos nunca se sobreporem.
+    pub fn open_borrow(&self, session: &str, acct: &str, org: &str, from_ts: i64) -> Result<()> {
+        self.close_borrow(session, from_ts)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO borrowed_plans(session, own_acct, own_org, from_ts, to_ts) VALUES (?1, ?2, ?3, ?4, NULL)",
+            params![session, acct, org, from_ts],
+        )?;
+        Ok(())
+    }
+
+    /// Fecha o trecho aberto de `session` (se houver) em `to_ts`.
+    pub fn close_borrow(&self, session: &str, to_ts: i64) -> Result<()> {
+        self.conn.execute("UPDATE borrowed_plans SET to_ts = ?2 WHERE session = ?1 AND to_ts IS NULL", params![session, to_ts])?;
+        Ok(())
+    }
+
+    /// Todos os trechos de plano emprestado, por conversa: `(acct, org, de, até)`, com `até`
+    /// = `i64::MAX` enquanto aberto.
+    pub fn borrows(&self) -> Result<HashMap<String, Vec<(String, String, i64, i64)>>> {
+        let mut st = self.conn.prepare_cached("SELECT session, own_acct, own_org, from_ts, to_ts FROM borrowed_plans")?;
+        let mut out: HashMap<String, Vec<(String, String, i64, i64)>> = HashMap::new();
+        for r in st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, Option<i64>>(4)?))
+        })? {
+            let (s, a, o, de, ate) = r?;
+            out.entry(s).or_default().push((a, o, de, ate.unwrap_or(i64::MAX)));
+        }
+        Ok(out)
     }
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
