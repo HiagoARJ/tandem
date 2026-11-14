@@ -108,10 +108,7 @@ fn read_package(file: &Path, root: &Path) -> Option<Package> {
 
 /// Pacotes com scripts dentro de `root` (respeita o `.gitignore`; nunca entra em `node_modules`).
 pub fn scan_packages(root: &Path) -> Vec<Package> {
-    let walker = ignore::WalkBuilder::new(root)
-        .max_depth(Some(SCAN_DEPTH))
-        .filter_entry(|e| e.file_name() != "node_modules")
-        .build();
+    let walker = ignore::WalkBuilder::new(root).max_depth(Some(SCAN_DEPTH)).filter_entry(|e| e.file_name() != "node_modules").build();
     let mut out: Vec<Package> = walker
         .flatten()
         .filter(|e| e.file_name() == "package.json" && e.file_type().is_some_and(|t| t.is_file()))
@@ -332,7 +329,12 @@ fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(CREATE_NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
     #[cfg(not(windows))]
     {
@@ -457,7 +459,21 @@ mod tests {
 
     #[test]
     fn output_buffer_keeps_the_tail() {
-        let run = Run { info: Mutex::new(RunInfo { id: 1, cwd: String::new(), package: String::new(), script: String::new(), command: String::new(), started: 0, running: true, code: None, stopped: false }), output: Mutex::new(String::new()), pid: 0 };
+        let run = Run {
+            info: Mutex::new(RunInfo {
+                id: 1,
+                cwd: String::new(),
+                package: String::new(),
+                script: String::new(),
+                command: String::new(),
+                started: 0,
+                running: true,
+                code: None,
+                stopped: false,
+            }),
+            output: Mutex::new(String::new()),
+            pid: 0,
+        };
         let line = format!("{}\n", "ç".repeat(500));
         for _ in 0..(MAX_OUTPUT / line.len() + 50) {
             run.push(&line);

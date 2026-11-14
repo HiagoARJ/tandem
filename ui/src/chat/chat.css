@@ -337,6 +337,14 @@ pre.code[data-lang]::before {
   content: attr(data-lang);
   display: block;
   float: right;
+  /* Linha longa não quebra (`white-space: pre`), então passava POR BAIXO do rótulo e os dois
+     ficavam ilegíveis. O rótulo ganha fundo próprio e fica pregado no canto ao rolar de lado. */
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  margin-left: 8px;
+  padding-left: 8px;
+  background: var(--surface-2);
   font-size: var(--fs-50);
   color: var(--text-3);
   text-transform: uppercase;

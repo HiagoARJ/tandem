@@ -873,7 +873,9 @@ mod tests {
 
     #[test]
     fn worktree_list() {
-        let w = parse_worktrees("worktree C:/r/main\nHEAD abcdef0123456\nbranch refs/heads/main\n\nworktree C:/r/wt\nHEAD 1111111111\ndetached\nlocked motivo\n");
+        let w = parse_worktrees(
+            "worktree C:/r/main\nHEAD abcdef0123456\nbranch refs/heads/main\n\nworktree C:/r/wt\nHEAD 1111111111\ndetached\nlocked motivo\n",
+        );
         assert_eq!(w.len(), 2);
         assert!(w[0].main && w[0].branch.as_deref() == Some("main"));
         assert!(!w[1].main && w[1].detached && w[1].locked && w[1].branch.is_none());

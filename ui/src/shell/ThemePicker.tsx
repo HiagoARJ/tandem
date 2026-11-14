@@ -47,6 +47,15 @@ export function ThemePicker() {
   const setTheme = useTheme((s) => s.setTheme);
   const setFx = useTheme((s) => s.setFx);
   const previewTheme = useTheme((s) => s.previewTheme);
+  /**
+   * Prévia só com o menu ABERTO. Os itens continuam no DOM durante a animação de saída, e um
+   * foco ou ponteiro que chegue neles nesse intervalo aplicaria a prévia com o menu já fechado
+   * — sem ninguém para cancelar depois, o app ficava no tema errado.
+   */
+  const aberto = useRef(false);
+  const previa = (id: Parameters<typeof previewTheme>[0]) => {
+    if (aberto.current) previewTheme(id);
+  };
 
   /**
    * Fecha no Escape e no clique fora.
@@ -63,6 +72,7 @@ export function ThemePicker() {
    */
   useEffect(() => {
     if (!open) return;
+    aberto.current = true;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
@@ -82,6 +92,7 @@ export function ThemePicker() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown);
       clearTimeout(t);
+      aberto.current = false;
       previewTheme(null);
     };
   }, [open, previewTheme]);
@@ -114,7 +125,7 @@ export function ThemePicker() {
               exit="exit"
               transition={pop}
               // Sair do menu inteiro cancela a prévia; sair de um item para o outro não.
-              onPointerLeave={() => previewTheme(null)}
+              onPointerLeave={() => previa(null)}
               // ↑/↓ andam pelos itens (temas e efeitos), Home/End vão às pontas, Tab fecha.
               onKeyDown={(e) => {
                 const itens = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
@@ -141,8 +152,8 @@ export function ThemePicker() {
                     initial={{ opacity: 0, x: -6 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: stagger(i, 0.025, 0.15) }}
-                    onPointerEnter={() => previewTheme(t.id)}
-                    onFocus={() => previewTheme(t.id)}
+                    onPointerEnter={() => previa(t.id)}
+                    onFocus={() => previa(t.id)}
                     onClick={() => {
                       setTheme(t.id);
                       setOpen(false);

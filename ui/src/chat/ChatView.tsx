@@ -288,7 +288,8 @@ function Cabecalho({
         <h2 className="ellipsis text-lg font-semibold text-fg" title={title}>
           {title}
         </h2>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+        {/* `flex-wrap`: em janela estreita os itens descem de linha em vez de se sobreporem. */}
+        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
           <ContaDoPlano nomeConta={nomeConta} cor={cor} />
           <span aria-hidden>·</span>
           <Tooltip content={project}>
@@ -300,7 +301,9 @@ function Cabecalho({
           {sessionId && (
             <>
               <span aria-hidden>·</span>
-              <Tooltip content={`Sessão ${sessionId}`}>
+              {/* `shrink-0` no invólucro: o padrão dele é `min-w-0`, e aí o id encolhia e a
+                  etiqueta do modo ficava por cima. */}
+              <Tooltip content={`Sessão ${sessionId}`} className="inline-flex shrink-0">
                 <code className="flex shrink-0 items-center gap-0.5 rounded-xs bg-surface-3 px-1.5 text-2xs">
                   <Hash size={9} />
                   {sessionId.slice(0, 8)}

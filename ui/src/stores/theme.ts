@@ -175,7 +175,9 @@ export const useTheme = create<ThemeState>((set, get) => {
       // ainda vale nesta sessão — trocar de tema não pode virar erro.
       void api
         .setUiPrefs({ theme: t })
-        .then((p) => set({ backdrop: p.backdrop }))
+        // O backend fixa o tema da janela (escuro, ou "seguir o Windows" no tahoe), e isso muda
+        // o que o WebView informa como claro/escuro do sistema. A resposta traz o valor certo.
+        .then((p) => set({ backdrop: p.backdrop, systemDark: p.system_dark, mode: resolveMode(get().theme, p.system_dark) }))
         .then(() => paint(get()))
         .catch(() => undefined);
     },

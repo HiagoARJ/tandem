@@ -178,6 +178,13 @@ fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
 /// Aplica o vidro de acordo com as preferências salvas e guarda o resultado no estado.
 fn reapply<R: Runtime>(app: &AppHandle<R>, prefs: &UiPrefs) -> String {
     let Some(w) = main_window(app) else { return backdrop::NONE.into() };
+    // Fixa o tema DA JANELA, e não só os atributos do DWM. Com a janela em "seguir o sistema",
+    // o `tao` reaplica o claro/escuro do Windows a cada `WM_SETTINGCHANGE` — aviso que o Windows
+    // dispara por qualquer mudança de configuração, várias vezes por dia. Num Windows claro, isso
+    // devolvia o vidro claro por baixo de uma interface escura, até o usuário escolher o tema de
+    // novo. Só o `tahoe` segue o sistema; os outros temas são escuros e ficam fixos.
+    let fixo = if prefs.theme == "tahoe" { None } else { Some(tauri::Theme::Dark) };
+    let _ = w.set_theme(fixo);
     let name = apply_glass(&w, prefs.is_dark(system_dark(&w)), prefs.wants_backdrop());
     if let Some(st) = app.try_state::<Backdrop>() {
         *state::lock(&st.0) = name.clone();
