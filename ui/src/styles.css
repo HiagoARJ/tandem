@@ -202,9 +202,10 @@
   accent-color: var(--accent);
 }
 
-/* Janela estreita: a barra lateral cede espaço ao chat. Em 900 px, 300 px eram um terço da
-   largura útil. (E Ctrl+B recolhe a barra inteira — `stores/ui.ts`.) */
-@media (max-width: 1080px) {
+/* Janela estreita: a barra de conversas cede espaço ao chat, que agora divide a largura também
+   com o painel de git à esquerda. (Ctrl+B recolhe as conversas e Ctrl+Shift+G o git —
+   `stores/ui.ts`; a largura do painel de git é arrastável.) */
+@media (max-width: 1360px) {
   :root {
     --w-sidebar: 252px;
   }

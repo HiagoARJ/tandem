@@ -1,5 +1,6 @@
 /**
- * Barra lateral: contas (com acento próprio) -> projetos colapsáveis -> conversas.
+ * Barra de conversas (à DIREITA da janela; o git fica à esquerda): contas (com acento próprio) ->
+ * projetos colapsáveis -> conversas.
  *
  * Porte de `ui-leptos/src/sidebar.rs`, com o mesmo comportamento: busca por título/prompt/pasta,
  * "mostrar mais" a cada 8 conversas, fixar/renomear/arquivar, menu de contexto do projeto com
@@ -180,7 +181,7 @@ function SessionRow({ session, project, query, index }: { session: SessionItem; 
     >
       {/* Risco na cor da conta na conversa aberta. */}
       {active && <span aria-hidden className="absolute top-1.5 bottom-1.5 -left-px w-[2px] rounded-full bg-acc" />}
-      <Tooltip content={tip} side="right" className="flex min-w-0 flex-1">
+      <Tooltip content={tip} side="left" className="flex min-w-0 flex-1">
         <button
           type="button"
           data-nav
@@ -295,7 +296,7 @@ function ProjectRow({
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       >
-        <Tooltip content={`${project.path}\nBotão direito ou Shift+F10: mais ações`} side="right" className="flex min-w-0 flex-1">
+        <Tooltip content={`${project.path}\nBotão direito ou Shift+F10: mais ações`} side="left" className="flex min-w-0 flex-1">
           <button
             type="button"
             data-nav
@@ -428,7 +429,7 @@ function ProjectGroup({
   const aberto = salvo || forceOpen;
   return (
     <div data-nav-group className="mt-1">
-      <Tooltip content={hint} side="right" className="flex min-w-0">
+      <Tooltip content={hint} side="left" className="flex min-w-0">
         <button
           type="button"
           data-nav
@@ -500,7 +501,7 @@ function AccountSection({
   return (
     // O acento da conta entra UMA vez aqui; tudo abaixo herda `--acc`.
     <section data-nav-group className="mb-1.5" style={{ "--acc": tree.color } as CSSProperties} aria-label={`Conta ${tree.name}`}>
-      <Tooltip content={`${projetos.length} projeto(s) · ${conversas} conversa(s)`} side="right" className="flex min-w-0">
+      <Tooltip content={`${projetos.length} projeto(s) · ${conversas} conversa(s)`} side="left" className="flex min-w-0">
         <button
           type="button"
           data-nav
@@ -695,7 +696,7 @@ export function Sidebar() {
 
   return (
     <aside
-      className={cn("glass-chrome relative z-20 min-h-0 w-[var(--w-sidebar)] shrink-0 flex-col border-r border-line", hidden ? "hidden" : "flex")}
+      className={cn("glass-chrome relative z-20 min-h-0 w-[var(--w-sidebar)] shrink-0 flex-col border-l border-line", hidden ? "hidden" : "flex")}
       aria-label="Contas, projetos e conversas"
     >
       <div ref={busca} className="shrink-0 px-2.5 pt-2.5 pb-2">

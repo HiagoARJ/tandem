@@ -393,6 +393,11 @@ pre.code[data-lang]::before {
   overflow: auto;
 }
 
+/* Nos diálogos do painel de git o diff é o conteúdo inteiro: quem rola é o diálogo. */
+.git-diff .diff-body {
+  max-height: none;
+}
+
 .diff-empty {
   padding: 6px 10px;
   font-size: var(--fs-100);

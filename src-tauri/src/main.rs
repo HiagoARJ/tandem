@@ -9,6 +9,7 @@
 
 mod commands;
 mod error;
+mod git;
 mod projects;
 mod render;
 mod state;

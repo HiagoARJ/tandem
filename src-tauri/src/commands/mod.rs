@@ -26,7 +26,9 @@ macro_rules! command_group {
 
 pub mod accounts;
 pub mod chat;
+pub mod git;
 pub mod metrics;
+pub mod runner;
 pub mod sessions;
 pub mod setup;
 pub mod window;
@@ -41,6 +43,8 @@ pub fn handlers<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'sta
         (chat::NAMES, Box::new(chat::handler::<R>())),
         (metrics::NAMES, Box::new(metrics::handler::<R>())),
         (setup::NAMES, Box::new(setup::handler::<R>())),
+        (git::NAMES, Box::new(git::handler::<R>())),
+        (runner::NAMES, Box::new(runner::handler::<R>())),
         (window::NAMES, Box::new(window::handler::<R>())),
     ];
     if cfg!(debug_assertions) {
@@ -68,6 +72,8 @@ pub fn setup<R: Runtime>(app: &mut App<R>) -> anyhow::Result<()> {
     chat::setup(app)?;
     metrics::setup(app)?;
     setup::setup(app)?;
+    git::setup(app)?;
+    runner::setup(app)?;
     // Por último: o vidro da janela depende da config já carregada.
     window::setup(app)?;
     Ok(())

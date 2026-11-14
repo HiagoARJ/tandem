@@ -15,7 +15,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, Network, PanelLeftClose, PanelLeftOpen, PieChart, Plus, Users, X } from "lucide-react";
+import { Bot, Network, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PieChart, Plus, Users, X } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { slide, stagger, tapIcon } from "../lib/motion";
@@ -175,6 +175,8 @@ export function TitleBar() {
   const alvo = useApp(useShallow((s) => s.newChatTarget()));
   const hidden = useUi((s) => s.sidebarHidden);
   const toggleSidebar = useUi((s) => s.toggleSidebar);
+  const scmHidden = useUi((s) => s.scmHidden);
+  const toggleScm = useUi((s) => s.toggleScm);
 
   return (
     // `data-tauri-drag-region="deep"`: arrasta ao clicar em QUALQUER lugar da barra, menos nos
@@ -188,13 +190,13 @@ export function TitleBar() {
       className="glass-chrome relative z-30 flex h-[var(--h-titlebar)] shrink-0 items-center gap-1 border-b border-line pl-3"
       style={{ borderTopLeftRadius: "var(--r-window)", borderTopRightRadius: "var(--r-window)" }}
     >
-      <Tooltip content={hidden ? "Mostrar a barra lateral (Ctrl+B)" : "Recolher a barra lateral (Ctrl+B)"} side="bottom">
+      <Tooltip content={scmHidden ? "Mostrar o painel de git (Ctrl+Shift+G)" : "Recolher o painel de git (Ctrl+Shift+G)"} side="bottom">
         <IconButton
-          icon={hidden ? PanelLeftOpen : PanelLeftClose}
-          label={hidden ? "Mostrar a barra lateral" : "Recolher a barra lateral"}
-          aria-expanded={!hidden}
+          icon={scmHidden ? PanelLeftOpen : PanelLeftClose}
+          label={scmHidden ? "Mostrar o painel de git" : "Recolher o painel de git"}
+          aria-expanded={!scmHidden}
           size={28}
-          onClick={toggleSidebar}
+          onClick={toggleScm}
           className="-ml-1"
         />
       </Tooltip>
@@ -243,6 +245,16 @@ export function TitleBar() {
 
       <div className="flex shrink-0 items-center gap-0.5 pl-1">
         <ThemePicker />
+        {/* As conversas ficam à direita, então o botão que as recolhe também. */}
+        <Tooltip content={hidden ? "Mostrar as conversas (Ctrl+B)" : "Recolher as conversas (Ctrl+B)"} side="bottom">
+          <IconButton
+            icon={hidden ? PanelRightOpen : PanelRightClose}
+            label={hidden ? "Mostrar as conversas" : "Recolher as conversas"}
+            aria-expanded={!hidden}
+            size={28}
+            onClick={toggleSidebar}
+          />
+        </Tooltip>
       </div>
       <WindowControls />
     </header>

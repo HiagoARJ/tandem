@@ -157,6 +157,82 @@ fn render(path: Option<&str>, hunks: &[Hunk], note: Option<&str>) -> String {
     html
 }
 
+/// Primeiro número de um intervalo de hunk (`-12,5` ou `+12`).
+fn hunk_start(range: &str) -> usize {
+    range.trim_start_matches(['-', '+']).split(',').next().and_then(|n| n.parse().ok()).unwrap_or(1)
+}
+
+/// HTML de um patch no formato unificado (`git diff`, `git show`), um bloco por arquivo.
+/// Usado pelo painel de git; devolve vazio quando o patch não tem arquivo nenhum.
+pub fn patch_html(patch: &str) -> String {
+    struct File {
+        path: String,
+        note: Option<&'static str>,
+        hunks: Vec<Hunk>,
+    }
+    let mut files: Vec<File> = vec![];
+    let (mut old, mut new) = (1usize, 1usize);
+    let mut in_hunk = false;
+    for l in patch.lines() {
+        if let Some(rest) = l.strip_prefix("diff --git ") {
+            // `a/x b/x`: o nome definitivo vem das linhas `+++`/`rename to`; este é o reserva.
+            let path = rest.rsplit_once(" b/").map(|(_, b)| b).unwrap_or(rest).to_string();
+            files.push(File { path, note: None, hunks: vec![] });
+            in_hunk = false;
+            continue;
+        }
+        let Some(f) = files.last_mut() else { continue };
+        if let Some(h) = l.strip_prefix("@@ ") {
+            let mut parts = h.split(' ');
+            old = parts.next().map(hunk_start).unwrap_or(1);
+            new = parts.next().map(hunk_start).unwrap_or(1);
+            f.hunks.push(vec![]);
+            in_hunk = true;
+            continue;
+        }
+        if !in_hunk {
+            if let Some(p) = l.strip_prefix("+++ b/").or_else(|| l.strip_prefix("rename to ")) {
+                f.path = p.to_string();
+            } else if l.starts_with("new file mode") {
+                f.note = Some("arquivo novo");
+            } else if l.starts_with("deleted file mode") {
+                f.note = Some("arquivo apagado");
+            } else if l.starts_with("rename from ") {
+                f.note = Some("renomeado");
+            } else if l.starts_with("Binary files ") || l.starts_with("GIT binary patch") {
+                f.note = Some("arquivo binário");
+            }
+            continue;
+        }
+        let Some(hunk) = f.hunks.last_mut() else { continue };
+        let mut chars = l.chars();
+        let tag = chars.next().unwrap_or(' ');
+        let text: String = chars.collect();
+        match tag {
+            '+' => {
+                hunk.push(Line { tag, old: None, new: Some(new), text });
+                new += 1;
+            }
+            '-' => {
+                hunk.push(Line { tag, old: Some(old), new: None, text });
+                old += 1;
+            }
+            '\\' => {}
+            _ => {
+                hunk.push(Line { tag: ' ', old: Some(old), new: Some(new), text });
+                old += 1;
+                new += 1;
+            }
+        }
+    }
+    files.iter().map(|f| render(Some(&f.path), &f.hunks, f.note)).collect()
+}
+
+/// HTML de um arquivo inteiro como adição (arquivo ainda não rastreado pelo git).
+pub fn added_html(path: &str, content: &str) -> String {
+    render(Some(path), &all_added(content), Some("arquivo novo"))
+}
+
 /// `structuredPatch` não vazio do resultado, se houver.
 fn patch_of(result: Option<&Value>) -> Option<&Vec<Value>> {
     result?.get("structuredPatch")?.as_array().filter(|p| !p.is_empty())
@@ -220,5 +296,28 @@ mod tests {
         let w = tool_diff("Write", &json!({"file_path":"a.txt","content":"1\n2"}), Some(&json!({"type":"create","structuredPatch":[]}))).unwrap();
         assert!(w.contains("+2") && w.contains("arquivo novo"), "{w}");
         assert!(tool_diff("Bash", &json!({"command":"ls"}), None).is_none());
+    }
+
+    #[test]
+    fn unified_patch() {
+        let patch = "diff --git a/src/a.rs b/src/a.rs
+index 1..2 100644
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -10,3 +10,3 @@ fn x() {
+ ctx
+-velho
++novo <b>
+\\ No newline at end of file
+diff --git a/img.png b/img.png
+new file mode 100644
+Binary files /dev/null and b/img.png differ
+";
+        let h = patch_html(patch);
+        assert!(h.contains(">a.rs<") && h.contains(">img.png<"), "{h}");
+        assert!(h.contains("<td class=\"ln\">11</td><td class=\"ln\"></td>"), "{h}");
+        assert!(h.contains("novo &lt;b&gt;") && h.contains("arquivo binário"), "{h}");
+        assert!(!h.contains("No newline"), "{h}");
+        assert!(patch_html("").is_empty());
     }
 }

@@ -479,7 +479,6 @@ function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; r
   const temSubagenteVivo = useChat((s) => !!s.subagentLive[id]);
 
   const estado = !result ? "pendente" : result.is_error ? "erro" : "ok";
-  const temDiff = input_html.includes('class="diff"');
   /**
    * ENTRADA SOB DEMANDA. O resumo humano vem primeiro; a entrada crua só quando pedida:
    * - `Agent`/`Task`: o prompt (já em markdown, montado em `transcript.rs`) fica atrás de
@@ -494,12 +493,11 @@ function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; r
   const entradaSobDemanda = agente || (jsonCru && summary.trim() !== "");
   const [verEntrada, setVerEntrada] = useState(false);
   /**
-   * Diffs e listas de tarefas começam ABERTOS: é o que mais interessa ver. `Agent`/`Task` agora
-   * começam FECHADOS: o que importa (tipo, estado, passos ao vivo, o botão da transcrição) já
-   * está na linha do resumo, e dois sub-agentes abertos ocupavam duas telas e meia de rolagem
-   * (auditoria, P1). O plano e as perguntas já aparecem no cartão de decisão; fechados também.
+   * Todo cartão começa ABERTO, a pedido do usuário: ele quer ver o que o Claude fez (comando,
+   * diff, saída) sem clicar em cada um. O que continua sob demanda é só a entrada crua acima
+   * (`verEntrada`): o prompt de um sub-agente e o JSON que repete o resumo.
    */
-  const [aberto, setAberto] = useState(temDiff || name === "TodoWrite");
+  const [aberto, setAberto] = useState(true);
   const Icone = toolIcon(name);
   const unico = meus.length === 1 ? meus[0]! : null;
 
@@ -635,7 +633,8 @@ export const ItemView = memo(function ItemView({ item, entryKey, readOnly }: { i
 });
 
 function ThinkingItem({ item }: { item: Extract<Item, { kind: "thinking" }> }) {
-  const [aberto, setAberto] = useState(false);
+  // Aberto de saída, como os cartões de ferramenta: o raciocínio é para ser lido, não clicado.
+  const [aberto, setAberto] = useState(true);
   const Icone = thinkingIcon;
   return (
     <Disclosure

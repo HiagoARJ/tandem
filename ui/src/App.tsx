@@ -1,6 +1,7 @@
 /**
- * Casca do app: barra de título (com as abas) | barra lateral + área de visão | barra de status,
- * mais as alças de redimensionar da janela sem moldura.
+ * Casca do app: barra de título (com as abas) | painel de git + área de visão + barra de conversas |
+ * barra de status, mais as alças de redimensionar da janela sem moldura. O git fica à ESQUERDA e as
+ * conversas à DIREITA; embaixo da área de visão abre o painel de execução de scripts.
  *
  * Aqui também ficam as ligações com o backend que valem para o app inteiro: carga inicial,
  * eventos (`sessions-changed`, `config-changed`, `account-login-finished`) e o relógio que relê
@@ -16,6 +17,9 @@ import { useEffect } from "react";
 import { Toaster } from "sonner";
 import { TitleBar } from "./shell/TitleBar";
 import { Sidebar } from "./shell/Sidebar";
+import { SourceControl } from "./git/SourceControl";
+import { RunDock } from "./git/RunDock";
+import { useGit } from "./git/store";
 import { StatusBar } from "./shell/StatusBar";
 import { SetupBanner } from "./shell/SetupBanner";
 import { ResizeHandles } from "./shell/WindowFrame";
@@ -99,7 +103,8 @@ export default function App() {
   // funcionar com o foco em qualquer lugar — no composer do chat, principalmente.
   //   Ctrl+W fecha a aba · Ctrl+Tab / Ctrl+Shift+Tab (ou Ctrl+PgDn/PgUp) trocam · Ctrl+1..8 vão
   //   à aba N, Ctrl+9 à última · Ctrl+T abre conversa nova no projeto da aba · Ctrl+B recolhe a
-  //   barra lateral. Com um diálogo aberto nada disso vale (fecharia a aba por baixo dele).
+  //   barra de conversas · Ctrl+Shift+G recolhe o painel de git · Ctrl+J abre/recolhe o painel de
+  //   execução. Com um diálogo aberto nada disso vale (fecharia a aba por baixo dele).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
@@ -124,6 +129,12 @@ export default function App() {
         app.newChat();
       } else if (k === "b" && !e.shiftKey) {
         useUi.getState().toggleSidebar();
+      } else if (k === "g" && e.shiftKey) {
+        useUi.getState().toggleScm();
+      } else if (k === "j" && !e.shiftKey) {
+        const g = useGit.getState();
+        if (g.runs.length === 0) return;
+        g.setDockOpen(!g.dockOpen);
       } else {
         return;
       }
@@ -163,7 +174,7 @@ export default function App() {
       <div className="flex h-full flex-col overflow-hidden" style={{ borderRadius: "var(--r-window)" }}>
         <TitleBar />
         <div className="flex min-h-0 flex-1">
-          <Sidebar />
+          <SourceControl />
           {/* `min-h-0` é obrigatório: num filho de flex o `min-height` padrão é `auto`, então o
               `<main>` cresceria além da janela e o `overflow-y-auto` da página nunca rolaria.
               É o bug clássico de flexbox — ele apareceu na tela de Contas. */}
@@ -199,7 +210,9 @@ export default function App() {
                 </div>
               ))}
             </div>
+            <RunDock />
           </main>
+          <Sidebar />
         </div>
         <StatusBar />
       </div>

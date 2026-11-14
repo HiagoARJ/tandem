@@ -21,7 +21,7 @@
 //! `chat_send`. `chat_close` encerra o processo da aba; ao fechar a janela, todos são encerrados.
 
 mod agents;
-mod diff;
+pub(crate) mod diff;
 mod files;
 
 use crate::error::{fail, CmdResult};
