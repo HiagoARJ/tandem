@@ -283,8 +283,10 @@ function Cabecalho({
   );
 
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3">
-      <div className="min-w-0 flex-1">
+    // `flex-wrap` + largura mínima no título: em janela estreita o bloco da direita DESCE de
+    // linha. Antes ele não encolhia e esmagava a coluna do título até os itens se sobreporem.
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3">
+      <div className="min-w-[min(100%,260px)] flex-1">
         <h2 className="ellipsis text-lg font-semibold text-fg" title={title}>
           {title}
         </h2>
@@ -317,7 +319,7 @@ function Cabecalho({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
         {/* As duas "abas" da conversa: a transcrição e o Mapa de agentes. A contagem é a mesma do
             mapa, e o ponto pulsando avisa que há sub-agente rodando sem precisar abrir. */}
         <Segmented

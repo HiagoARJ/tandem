@@ -120,8 +120,11 @@
      derruba o texto terciário abaixo de 4.5:1 num papel de parede claro. */
   --glass-1: color-mix(in srgb, var(--glass-tint) 78%, transparent);
   --glass-2: color-mix(in srgb, var(--glass-tint) 85%, transparent);
-  --glass-3: color-mix(in srgb, var(--glass-tint) 90%, transparent);
-  --glass-4: color-mix(in srgb, var(--glass-tint) 95%, transparent);
+  /* Níveis 3 e 4 são só superfícies FLUTUANTES (menus, dicas, modais, avisos), que ficam por
+     cima de texto. A 90% o texto de trás atravessava a lista e brigava com os itens; o desfoque
+     não salva, porque dentro de um elemento animado por `transform` ele nem sempre é aplicado. */
+  --glass-3: color-mix(in srgb, var(--glass-tint) 98%, transparent);
+  --glass-4: color-mix(in srgb, var(--glass-tint) 98%, transparent);
 
   --glass-blur-1: 22px;
   --glass-blur-2: 16px;

@@ -456,14 +456,16 @@ function Palco({
         onPointerDown={onPointerDown}
         onDoubleClick={onDoubleClick}
         // Fecha só num clique de verdade no VAZIO: `detail === 1` descarta o primeiro clique de
-        // um duplo clique, `arrastou` descarta o clique que encerra um arraste, e
-        // `target === currentTarget` garante que não foi na imagem.
+        // um duplo clique, `arrastou` descarta o clique que encerra um arraste, e o teste do alvo
+        // garante que não foi na imagem. O teste é "não é a <img>", e não "é o palco": os
+        // invólucros da área útil e do zoom cobrem o palco inteiro, então o clique no vazio caía
+        // neles e o visualizador nunca fechava.
         onClick={(e) => {
           if (arrastou.current) {
             arrastou.current = false;
             return;
           }
-          if (e.detail === 1 && e.target === e.currentTarget) fechar();
+          if (e.detail === 1 && !(e.target instanceof HTMLImageElement)) fechar();
         }}
       >
         {/* Área útil: sem transformação nenhuma, é a régua de `medir()`. */}

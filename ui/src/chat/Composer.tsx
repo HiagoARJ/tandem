@@ -14,14 +14,14 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
 import { panelVariants, pop, snappy, stagger } from "../lib/motion";
 import { Badge } from "../components/Badge";
 import { Button, IconButton } from "../components/Button";
-import { Segmented, type SegmentOption } from "../components/controls";
+import { Menu, type MenuEntry } from "../components/Menu";
 import { Tooltip } from "../components/Tooltip";
 import { chatApi } from "./api";
 import { useChat, useChatStore } from "./context";
@@ -62,56 +62,110 @@ interface Menu {
    ============================================================================================= */
 
 /**
- * Select da altura da barra (h-8).
+ * Seletor da barra do composer: um botão que diz o valor atual e abre um menu com rótulo e
+ * descrição de cada opção.
  *
- * O `Select` de `components/controls.tsx` é h-9 e `text-base` — certo para formulário, alto
- * demais para a barra do composer, e sobrescrever o tamanho por `className` não é confiável
- * (duas utilidades do Tailwind no mesmo eixo: quem ganha é a ordem no CSS, não no atributo).
- * Então aqui vai um irmão pequeno que usa EXATAMENTE os mesmos tokens do original: fundo
- * `surface-2`, borda `line`, foco em `accent-text` e a seta desenhada à mão (a nativa do WebView2
- * ignora o tema e sai cinza-claro no escuro). Se um dia o design system ganhar `size` no
- * `Select`, isto aqui vira uma linha.
+ * Substitui o `<select>` nativo (a lista dele é desenhada pelo sistema: ignora o tema, não tem
+ * descrição e não cabe ícone) e os quatro ícones soltos do modo de permissão (só quem já
+ * conhecia sabia o que cada escudo queria dizer). Usa o `Menu` do design system, que já cuida
+ * de teclado, foco, clique fora e de abrir para cima quando não há espaço embaixo.
  */
-function BarSelect<T extends string>({
+interface PickOption {
+  value: string;
+  label: string;
+  /** Segunda linha do item, em texto miúdo. */
+  hint?: string;
+  icon?: LucideIcon;
+  /** Cor do item e do botão quando escolhido (ex.: bypass em vermelho). */
+  tone?: "danger" | "warn" | "ok";
+}
+
+const TONS: Record<NonNullable<PickOption["tone"]>, string> = {
+  danger: "text-danger-text",
+  warn: "text-warn-text",
+  ok: "text-ok-text",
+};
+
+function BarPicker({
   value,
   onChange,
   options,
   ariaLabel,
+  title,
+  prefix,
   className,
   onOpen,
+  loading,
+  width = 300,
 }: {
-  value: T;
-  onChange: (v: T) => void;
-  options: { value: T; label: string; title?: string }[];
+  value: string;
+  onChange: (v: string) => void;
+  options: PickOption[];
   ariaLabel: string;
+  title?: string;
+  /** Texto fixo antes do valor (ex.: "Esforço"). */
+  prefix?: string;
   className?: string;
   onOpen?: () => void;
+  /** A lista ainda está chegando: mostra um item avisando, em vez de parecer que não há mais. */
+  loading?: boolean;
+  width?: number;
 }) {
+  const [aberto, setAberto] = useState(false);
+  const botao = useRef<HTMLButtonElement>(null);
+  const atual = options.find((o) => o.value === value) ?? options[0];
+  const Icone = atual?.icon;
+  const itens: MenuEntry[] = options.map((o) => ({
+    icon: o.icon,
+    danger: o.tone === "danger",
+    onSelect: () => onChange(o.value),
+    label: (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 flex-1">
+          <span className={cn("block font-medium", o.tone && o.tone !== "danger" && TONS[o.tone])}>{o.label}</span>
+          {o.hint && <span className="block text-2xs leading-snug font-normal text-muted">{o.hint}</span>}
+        </span>
+        {o.value === value && <Check size={14} className="shrink-0 text-accent-text" />}
+      </span>
+    ),
+  }));
+  if (loading) {
+    itens.push({
+      icon: Loader2,
+      disabled: true,
+      onSelect: () => undefined,
+      label: <span className="text-muted">Carregando a lista do Claude…</span>,
+    });
+  }
   return (
-    <select
-      aria-label={ariaLabel}
-      title={ariaLabel}
-      value={value}
-      onChange={(e) => onChange(e.target.value as T)}
-      onFocus={onOpen}
-      onMouseDown={onOpen}
-      className={cn(
-        "h-8 min-w-0 max-w-[190px] cursor-pointer appearance-none text-ellipsis rounded-md border border-line bg-surface-2 pr-6 pl-2.5 text-sm text-fg-2 outline-none transition-colors hover:text-fg focus:border-accent-text",
-        className,
-      )}
-      style={{
-        backgroundImage: "linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%)",
-        backgroundPosition: "right 12px center, right 7px center",
-        backgroundSize: "5px 5px, 5px 5px",
-        backgroundRepeat: "no-repeat",
-      }}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value} title={o.title}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <>
+      <button
+        ref={botao}
+        type="button"
+        aria-label={`${ariaLabel}: ${atual?.label ?? ""}`}
+        aria-haspopup="menu"
+        aria-expanded={aberto}
+        title={title ?? ariaLabel}
+        onClick={() => {
+          if (!aberto) onOpen?.();
+          setAberto((v) => !v);
+        }}
+        className={cn(
+          "press flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface-2 pr-2 pl-2.5 text-sm transition-colors hover:bg-surface-3",
+          atual?.tone ? TONS[atual.tone] : "text-fg-2 hover:text-fg",
+          aberto && "border-accent-text bg-surface-3",
+          className,
+        )}
+      >
+        {Icone && <Icone size={14} className="shrink-0" />}
+        <span className="ellipsis min-w-0">
+          {prefix && <span className="text-muted">{prefix} </span>}
+          {atual?.label}
+        </span>
+        <ChevronDown size={12} className={cn("shrink-0 text-muted transition-transform", aberto && "rotate-180")} />
+      </button>
+      <Menu open={aberto} anchor={botao.current} onClose={() => setAberto(false)} items={itens} label={ariaLabel} width={width} align="start" />
+    </>
   );
 }
 
@@ -130,6 +184,7 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
   const model = useChat((s) => s.model);
   const effort = useChat((s) => s.effort);
   const models = useChat((s) => s.models);
+  const capsLoading = useChat((s) => s.capsLoading);
   const comandos = useChat((s) => s.commands);
   const bypassAllowed = useChat((s) => s.bypassAllowed);
   const fila = useChat((s) => s.queue);
@@ -385,30 +440,42 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
   };
 
   /* ---- seletores -------------------------------------------------------------------------- */
-  const modos: SegmentOption<string>[] = useMemo(() => {
+  const modos: PickOption[] = useMemo(() => {
     const ciclo = modeCycle(bypassAllowed);
     // Modo que o CLI reportou e não está no ciclo (`dontAsk`, `auto`): entra para não sumir.
     if (mode && !ciclo.includes(mode)) ciclo.push(mode);
-    const icones: Record<string, typeof Shield> = {
-      default: Shield,
-      acceptEdits: ShieldCheck,
-      plan: ClipboardList,
-      bypassPermissions: ShieldAlert,
+    const info: Record<string, Omit<PickOption, "value" | "label">> = {
+      default: { icon: Shield, hint: "Pergunta antes de editar arquivos ou rodar comandos" },
+      acceptEdits: { icon: ShieldCheck, hint: "Edita arquivos sem perguntar; comandos ainda pedem permissão", tone: "ok" },
+      plan: { icon: ClipboardList, hint: "Só investiga e planeja; nada muda até você aprovar o plano", tone: "warn" },
+      bypassPermissions: { icon: ShieldAlert, hint: "Roda qualquer ferramenta sem perguntar", tone: "danger" },
     };
-    return ciclo.map((m) => ({ value: m, label: "", icon: icones[m] ?? Shield, title: `${modeLabel(m)} (Shift+Tab alterna)` }));
+    return ciclo.map((m) => ({ value: m, label: modeLabel(m), icon: Shield, ...info[m] }));
   }, [bypassAllowed, mode]);
 
-  const opcoesModelo = useMemo(() => {
-    const lista = models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.display_name, title: `${m.description} ${m.resolved ?? ""}`.trim() }));
+  const opcoesModelo: PickOption[] = useMemo(() => {
+    const lista: PickOption[] = models
+      .filter((m) => m.value !== "default")
+      .map((m) => ({ value: m.value, label: m.display_name, hint: [m.description, m.resolved].filter(Boolean).join(" · ") || undefined }));
     // Modelo escolhido que não está na lista (sondagem ainda não voltou): aparece do mesmo jeito.
-    if (model && !lista.some((m) => m.value === model)) lista.push({ value: model, label: model, title: "" });
-    return [{ value: "", label: "Modelo padrão", title: "O modelo padrão da conta" }, ...lista];
+    if (model && !lista.some((m) => m.value === model)) lista.push({ value: model, label: model });
+    return [{ value: "", label: "Modelo padrão", hint: "O modelo padrão da conta" }, ...lista];
   }, [models, model]);
 
-  const opcoesEsforco = useMemo(() => {
+  const opcoesEsforco: PickOption[] = useMemo(() => {
     const niveis = models.find((m) => m.value === model)?.effort_levels;
     const lista = niveis && niveis.length > 0 ? niveis : ESFORCOS_PADRAO;
-    return [{ value: "", label: "Esforço: auto" }, ...lista.map((l) => ({ value: l, label: `Esforço: ${l}` }))];
+    const nomes: Record<string, [string, string]> = {
+      low: ["Baixo", "Respostas mais rápidas, menos raciocínio"],
+      medium: ["Médio", "Equilíbrio entre rapidez e profundidade"],
+      high: ["Alto", "Raciocina mais antes de responder"],
+      xhigh: ["Muito alto", "Para problemas difíceis; mais lento"],
+      max: ["Máximo", "O máximo de raciocínio; o mais lento e o que mais consome"],
+    };
+    return [
+      { value: "", label: "Automático", hint: "O modelo decide quanto raciocinar" },
+      ...lista.map((l) => ({ value: l, label: nomes[l]?.[0] ?? l, hint: nomes[l]?.[1] })),
+    ];
   }, [models, model]);
 
   /* ---- indicador de atividade -------------------------------------------------------------- */
@@ -600,13 +667,17 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
             baixo, à esquerda, longe do "Parar" (auditoria, P1). */}
         <div className="flex items-center gap-1.5 px-2 pt-1 pb-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <Tooltip content={`${modeLabel(mode)}\nShift+Tab alterna o modo`} className="inline-flex shrink-0">
-              {/* `md`, e não `sm`: no `sm` cada botão de modo tinha 29×17 px, abaixo dos 24×24 que
-                  a WCAG pede para alvo de clique (auditoria, P1). */}
-              <Segmented value={mode} onChange={trocarModo} options={modos} size="md" ariaLabel="Modo de permissão" className="*:min-h-6" />
-            </Tooltip>
-            <BarSelect value={model} onChange={acoes.changeModel} options={opcoesModelo} ariaLabel="Modelo" onOpen={acoes.loadCaps} className="min-w-[76px] shrink" />
-            <BarSelect value={effort} onChange={acoes.changeEffort} options={opcoesEsforco} ariaLabel="Esforço de raciocínio" className="min-w-[76px] shrink" />
+            <BarPicker
+              value={mode}
+              onChange={trocarModo}
+              options={modos}
+              ariaLabel="Modo de permissão"
+              title="Modo de permissão (Shift+Tab alterna)"
+              className="shrink-[0.5]"
+              width={330}
+            />
+            <BarPicker value={model} onChange={acoes.changeModel} options={opcoesModelo} ariaLabel="Modelo" onOpen={acoes.loadCaps} loading={capsLoading} className="shrink" width={330} />
+            <BarPicker value={effort} onChange={acoes.changeEffort} options={opcoesEsforco} ariaLabel="Esforço de raciocínio" prefix="Esforço" className="shrink" />
           <input
             ref={arquivo}
             type="file"

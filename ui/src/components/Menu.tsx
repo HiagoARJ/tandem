@@ -84,7 +84,9 @@ export function Menu({
     }
     setPos({ x: Math.max(8, Math.min(window.innerWidth - width - 8, x)), y: Math.max(8, Math.min(window.innerHeight - h - 8, y)) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, anchor, at?.x, at?.y]);
+    // `items.length`: a lista pode crescer com o menu aberto (modelos chegando do CLI). Sem
+    // recalcular, um menu aberto para CIMA crescia para baixo e saía da janela.
+  }, [open, anchor, at?.x, at?.y, items.length]);
 
   // Foco no primeiro item ao abrir; Esc/Tab/clique fora fecham; o foco volta para quem abriu.
   useEffect(() => {
@@ -132,7 +134,8 @@ export function Menu({
           exit={{ opacity: 0, y: -4, scale: 0.98 }}
           transition={quick}
           onKeyDown={onKey}
-          className="glass-3 fixed z-[75] flex flex-col gap-0.5 rounded-md p-1"
+          // Altura máxima com rolagem: uma lista longa (14 modelos) passava da altura da janela.
+          className="glass-3 fixed z-[75] flex max-h-[min(70vh,520px)] flex-col gap-0.5 overflow-y-auto rounded-md p-1"
           style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999, width }}
         >
           {items.map((it, i) =>
