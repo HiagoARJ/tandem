@@ -597,7 +597,9 @@ export const ItemView = memo(function ItemView({ item, entryKey, readOnly }: { i
   switch (item.kind) {
     case "user":
       return (
-        <div className="group flex flex-col items-end gap-1">
+        // `data-user-msg`: âncora para a faixa "sua última mensagem" do topo saber se esta
+        // bolha está à vista e rolar até ela.
+        <div data-user-msg={entryKey} className="group flex flex-col items-end gap-1">
           <Meta who="Você" ts={item.ts} align="end" />
           {/* Bolha tingida com o acento da CONTA (`--acc`), sem vidro: é item de lista rolável. */}
           <div

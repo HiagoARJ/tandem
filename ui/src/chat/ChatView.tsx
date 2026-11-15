@@ -194,6 +194,7 @@ function Corpo({ tab, account, project }: { tab: number; account: string; projec
             />
           )}
         </div>
+        {vista === "conversa" && <UltimaPergunta miolo={miolo} />}
         <div ref={miolo} onScroll={aoRolar} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pb-8", vista !== "conversa" && "hidden")}>
           <ErroDeCarga />
           <Vazio project={project} />
@@ -577,6 +578,81 @@ function Avisos() {
             <Button variant="secondary" size="xs" onClick={() => switchBilling(null)}>
               Voltar para {nome(conta)}
             </Button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * A última mensagem do usuário, pregada no topo ENQUANTO o Claude responde.
+ *
+ * Numa resposta longa a pergunta rola para fora da tela em segundos, e quem acompanha o
+ * trabalho perde a referência do que foi pedido. A faixa aparece só quando as duas coisas valem:
+ * há turno em andamento e a bolha original saiu da vista (com ela na tela seria duplicata).
+ * Quando o turno termina, some. Clicar leva até a mensagem.
+ *
+ * Fica FORA da área rolável, como irmã dela: não cobre conteúdo nem entra na conta do
+ * auto-scroll.
+ */
+function UltimaPergunta({ miolo }: { miolo: React.RefObject<HTMLDivElement | null> }) {
+  const busy = useChat((s) => s.busy);
+  // Seletores devolvem primitivos (chave, html, contagem): identidade estável entre renders.
+  const ultima = (s: { entries: { key: string; item: { kind: string } }[]; pendentes: { key: string; item: { kind: string } }[] }) =>
+    [...s.pendentes].reverse().find((e) => e.item.kind === "user") ?? [...s.entries].reverse().find((e) => e.item.kind === "user");
+  const chave = useChat((s) => ultima(s)?.key ?? null);
+  const html = useChat((s) => {
+    const it = ultima(s)?.item as { html?: string } | undefined;
+    return it?.html ?? "";
+  });
+  const imagens = useChat((s) => {
+    const it = ultima(s)?.item as { images?: number } | undefined;
+    return it?.images ?? 0;
+  });
+  const [fora, setFora] = useState(false);
+
+  // A bolha original está à vista? Observa a própria bolha dentro da área rolável.
+  useEffect(() => {
+    if (!busy || !chave) {
+      setFora(false);
+      return;
+    }
+    const raiz = miolo.current;
+    const alvo = raiz?.querySelector(`[data-user-msg="${CSS.escape(chave)}"]`);
+    if (!raiz || !alvo) {
+      setFora(false);
+      return;
+    }
+    const obs = new IntersectionObserver(([e]) => setFora(!!e && !e.isIntersecting), { root: raiz });
+    obs.observe(alvo);
+    return () => obs.disconnect();
+  }, [busy, chave, miolo]);
+
+  const irAte = () => miolo.current?.querySelector(`[data-user-msg="${CSS.escape(chave ?? "")}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+
+  return (
+    <AnimatePresence initial={false}>
+      {busy && fora && chave && (
+        <motion.div
+          key="ultima"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={pop}
+          className="shrink-0 overflow-hidden border-b border-line"
+        >
+          <div className="mx-auto flex w-full max-w-[880px] justify-end px-6 py-2">
+            <button
+              type="button"
+              onClick={irAte}
+              title="Sua última mensagem (clique para ir até ela)"
+              className="press flex max-w-[85%] min-w-0 cursor-pointer items-start gap-2 rounded-lg rounded-br-xs border border-acc-line bg-acc-soft px-3.5 py-1.5 text-left"
+            >
+              {/* Até três linhas: é lembrete, não a mensagem inteira. */}
+              <span className="prose max-h-[4.6em] min-w-0 overflow-hidden" dangerouslySetInnerHTML={{ __html: html }} />
+              {imagens > 0 && <Badge tone="neutral">{imagens} imagem(ns)</Badge>}
+            </button>
           </div>
         </motion.div>
       )}
