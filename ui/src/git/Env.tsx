@@ -183,6 +183,46 @@ function LinhaEnv({ linha }: { linha: string }) {
 const METRICAS = "p-3 font-mono text-sm leading-relaxed whitespace-pre";
 
 /* =============================================================================================
+   Comentar e descomentar linhas
+   ============================================================================================= */
+
+/** Comenta: `# ` na frente de cada linha com conteúdo (linha vazia fica como está). */
+export function comentar(linhas: string[]): string[] {
+  return linhas.map((l) => (l.trim() ? l.replace(/^(\s*)/, "$1# ") : l));
+}
+
+/** Descomenta: tira UM `#` do começo (e um espaço depois dele, se houver). */
+export function descomentar(linhas: string[]): string[] {
+  return linhas.map((l) => l.replace(/^(\s*)# ?/, "$1"));
+}
+
+/**
+ * Aplica `f` às linhas tocadas pela seleção do `<textarea>` (ou à linha do cursor).
+ *
+ * A troca é feita com `execCommand("insertText")`, e não mexendo no estado: assim ela entra na
+ * pilha de desfazer do próprio campo, e Ctrl+Z desfaz o comentário como desfaz digitação.
+ */
+function transformarLinhas(ta: HTMLTextAreaElement, f: (linhas: string[]) => string[]): void {
+  const v = ta.value;
+  const ini = v.lastIndexOf("\n", ta.selectionStart - 1) + 1;
+  // Seleção que termina no começo de uma linha não inclui essa linha (como nos editores).
+  const fimSel = ta.selectionEnd > ta.selectionStart && v[ta.selectionEnd - 1] === "\n" ? ta.selectionEnd - 1 : ta.selectionEnd;
+  const prox = v.indexOf("\n", fimSel);
+  const fim = prox < 0 ? v.length : prox;
+  const antes = v.slice(ini, fim);
+  const depois = f(antes.split("\n")).join("\n");
+  if (depois === antes) return;
+  ta.focus();
+  ta.setSelectionRange(ini, fim);
+  // `execCommand` é antigo, mas é o único jeito de editar um campo preservando o desfazer.
+  if (!document.execCommand("insertText", false, depois)) ta.setRangeText(depois, ini, fim, "select");
+  ta.setSelectionRange(ini, ini + depois.length);
+}
+
+/** Quanto tempo o Ctrl+K fica esperando a segunda tecla do acorde. */
+const ACORDE_MS = 1500;
+
+/* =============================================================================================
    Editor (aba)
    ============================================================================================= */
 
@@ -193,6 +233,9 @@ export function EnvPage({ repo, path }: { repo: string; path: string }) {
   const [salvando, setSalvando] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const fundo = useRef<HTMLPreElement>(null);
+  /** Ctrl+K foi apertado e a segunda tecla do acorde ainda não veio (até quando, em ms). */
+  const acorde = useRef(0);
+  const [emAcorde, setEmAcorde] = useState(false);
   const sujo = base != null && texto !== base.text;
   const { nome, pasta } = partes(path);
   const nomeRepo = repo.split(/[\\/]/).filter(Boolean).pop() ?? repo;
@@ -243,9 +286,32 @@ export function EnvPage({ repo, path }: { repo: string; path: string }) {
     <div
       className="layer flex h-full min-h-0 flex-col"
       onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        const tecla = e.key.toLowerCase();
+        if (tecla === "s") {
           e.preventDefault();
           void salvar();
+          return;
+        }
+        const ta = area.current;
+        if (!ta || !base) return;
+        // Acorde do Visual Studio: Ctrl+K, e em seguida Ctrl+C (comentar) ou Ctrl+U (descomentar).
+        if (tecla === "k") {
+          e.preventDefault();
+          acorde.current = Date.now() + ACORDE_MS;
+          setEmAcorde(true);
+          window.setTimeout(() => {
+            if (Date.now() >= acorde.current) setEmAcorde(false);
+          }, ACORDE_MS + 50);
+          return;
+        }
+        if (Date.now() < acorde.current && (tecla === "c" || tecla === "u")) {
+          // Dentro do acorde, Ctrl+C NÃO copia: comenta. Fora dele, segue copiando normalmente.
+          e.preventDefault();
+          acorde.current = 0;
+          setEmAcorde(false);
+          transformarLinhas(ta, tecla === "c" ? comentar : descomentar);
+          return;
         }
       }}
     >
@@ -317,7 +383,13 @@ export function EnvPage({ repo, path }: { repo: string; path: string }) {
       </div>
 
       <footer className="flex shrink-0 items-center gap-2 border-t border-line px-5 py-2 text-2xs text-muted">
-        <span>Ctrl+S salva</span>
+        {emAcorde ? (
+          <span className="text-accent-text">Ctrl+K apertado: agora Ctrl+C comenta, Ctrl+U descomenta</span>
+        ) : (
+          <span title="Ctrl+K e depois Ctrl+C comenta as linhas selecionadas (ou a linha do cursor); Ctrl+K e depois Ctrl+U descomenta.">
+            Ctrl+S salva · Ctrl+K Ctrl+C comenta · Ctrl+K Ctrl+U descomenta
+          </span>
+        )}
         <span>·</span>
         <span className="font-semibold text-accent-text">NOME</span>
         <span>=</span>
