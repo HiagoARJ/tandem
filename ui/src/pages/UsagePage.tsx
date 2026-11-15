@@ -74,6 +74,7 @@ import { ActiveBlocks, LimitCards } from "../dashboard/LimitCards";
 import { PlanPanel } from "../dashboard/PlanPanel";
 import { irPara, SectionNav, type SecaoNav } from "../dashboard/SectionNav";
 import { AlertsPanel, ExportPanel } from "../dashboard/settings";
+import { GuardPanel } from "../dashboard/GuardPanel";
 import { useMetrics } from "../dashboard/store";
 import { CompareTable, RankTable, sessionSub, ToolsTable, type RankRow } from "../dashboard/tables";
 import { sumNew, type CompareRow, type Facets, type Prefs, type Report, type SnapPoint } from "../dashboard/types";
@@ -568,6 +569,7 @@ export function UsagePage() {
           <div className="grid min-w-0 gap-4 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
             <ExportPanel filters={filtros} />
             <AlertsPanel />
+            <GuardPanel />
           </div>
         </Section>
       </div>

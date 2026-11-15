@@ -1017,6 +1017,28 @@ pub async fn chat_start<R: Runtime>(
     })
 }
 
+/// Interrompe (como o `Esc`) toda conversa em andamento que consome o plano de `account`, e
+/// avisa na própria conversa o motivo. Devolve quantas foram interrompidas.
+///
+/// Usa `billing`, não `account`: uma conversa da Trabalho rodando com o plano da Pessoal para
+/// quando a PESSOAL estoura, que é o plano que ela está gastando.
+pub fn stop_account<R: Runtime>(app: &AppHandle<R>, account: &str, text: &str) -> usize {
+    let lives: Vec<Arc<Live>> = state::lock(&chats(app).live).values().filter(|l| l.billing == account && l.handle.is_alive()).cloned().collect();
+    let mut n = 0;
+    for l in lives {
+        if !state::lock(&l.st).busy {
+            continue;
+        }
+        n += 1;
+        emit(app, &l.tab_id, &ChatEvent::Notice { level: "warning".into(), text: text.to_string() });
+        let h = l.handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = h.interrupt().await;
+        });
+    }
+    n
+}
+
 /// Mantém o registro `borrowed_plans` de quem paga cada trecho de `session`.
 ///
 /// `starting`: o processo subiu. Com plano emprestado, abre um trecho (uma vez por processo);
@@ -1085,6 +1107,8 @@ pub struct ImageArg {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn chat_send<R: Runtime>(app: AppHandle<R>, tab_id: String, text: String, images: Option<Vec<ImageArg>>) -> CmdResult<Item> {
     let live = alive_live(&app, &tab_id)?;
+    // Limite de consumo do usuário: conta acima do teto não recebe mensagem nova.
+    super::guard::check(&app, &live.billing)?;
     let images: Vec<ImageInput> = images.unwrap_or_default().into_iter().map(|i| ImageInput { media_type: i.media_type, data: i.data }).collect();
     if text.trim().is_empty() && images.is_empty() {
         return Err(fail("mensagem vazia"));

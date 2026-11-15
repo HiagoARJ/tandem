@@ -28,6 +28,7 @@ pub mod accounts;
 pub mod chat;
 pub mod envfiles;
 pub mod git;
+pub mod guard;
 pub mod metrics;
 pub mod runner;
 pub mod sessions;
@@ -46,6 +47,7 @@ pub fn handlers<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'sta
         (setup::NAMES, Box::new(setup::handler::<R>())),
         (git::NAMES, Box::new(git::handler::<R>())),
         (envfiles::NAMES, Box::new(envfiles::handler::<R>())),
+        (guard::NAMES, Box::new(guard::handler::<R>())),
         (runner::NAMES, Box::new(runner::handler::<R>())),
         (window::NAMES, Box::new(window::handler::<R>())),
     ];
@@ -76,6 +78,8 @@ pub fn setup<R: Runtime>(app: &mut App<R>) -> anyhow::Result<()> {
     setup::setup(app)?;
     git::setup(app)?;
     envfiles::setup(app)?;
+    // Depois de `metrics` e `chat`: a thread do limite de consumo lê um e para o outro.
+    guard::setup(app)?;
     runner::setup(app)?;
     // Por último: o vidro da janela depende da config já carregada.
     window::setup(app)?;

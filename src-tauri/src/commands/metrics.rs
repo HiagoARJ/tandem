@@ -410,6 +410,20 @@ fn set_pref(store: &Store, kind: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Limites em vigor de uma conta (medição ao vivo, ou o cache do CLI), para quem está fora
+/// deste módulo. É a mesma leitura que o painel de Consumo mostra.
+pub fn current_limits<R: Runtime>(app: &AppHandle<R>, acc: &Account) -> Option<Limits> {
+    let m = app.try_state::<Metrics>()?;
+    let live = lock(&m.live).get(&acc.id).cloned();
+    let store = lock(&m.store);
+    limits::effective(&store, acc, live.as_ref()).ok().flatten().map(|(l, _)| l)
+}
+
+/// Notificação do Windows para outros módulos (o limite de consumo usa).
+pub fn notify<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str, extra: Value) {
+    show_notification(app, title, body, extra);
+}
+
 fn show_notification<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str, extra: Value) {
     if let Err(e) = app.notification().builder().title(title).body(body).extra("relay", extra).show() {
         eprintln!("notificação: {e}");

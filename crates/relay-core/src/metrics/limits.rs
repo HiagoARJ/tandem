@@ -98,6 +98,37 @@ fn humanize_kind(kind: &str) -> (String, String) {
     (label, t)
 }
 
+/// Uma janela que passou do limite de consumo configurado ([`crate::config::Guard`]).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Breach {
+    pub kind: String,
+    pub label: String,
+    pub percent: f64,
+    pub threshold: u8,
+    pub resets_at: Option<String>,
+}
+
+/// A janela mais estourada em relação ao limite configurado, se houver.
+///
+/// Janela que já reiniciou depois da leitura não conta: o percentual dela é velho, e travar a
+/// conta por um número que não vale mais seria pior do que não travar.
+pub fn guard_breach(l: &Limits, g: &crate::config::Guard, now_s: i64) -> Option<Breach> {
+    l.windows
+        .iter()
+        .filter(|w| w.resets_at.as_deref().and_then(|r| DateTime::parse_from_rfc3339(r).ok()).map_or(true, |r| r.timestamp() > now_s))
+        .filter_map(|w| {
+            let t = g.threshold(&w.kind)?;
+            (w.percent >= f64::from(t)).then(|| Breach {
+                kind: w.kind.clone(),
+                label: w.label.clone(),
+                percent: w.percent,
+                threshold: t,
+                resets_at: w.resets_at.clone(),
+            })
+        })
+        .max_by(|a, b| (a.percent - f64::from(a.threshold)).total_cmp(&(b.percent - f64::from(b.threshold))))
+}
+
 /// Posição do tipo na ordem de exibição.
 pub fn kind_order(kind: &str) -> usize {
     KINDS.iter().position(|k| k.0 == kind).unwrap_or(KINDS.len())
@@ -593,6 +624,43 @@ pub fn new_alerts(store: &Store, l: &Limits, thresholds: &[u8]) -> Result<Vec<(W
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O limite de consumo só dispara com o recurso ligado, na janela configurada, em janela
+    /// que ainda vale, e a partir do percentual escolhido.
+    #[test]
+    fn guard_breach_rules() {
+        use crate::config::Guard;
+        let w = |kind: &str, pct: f64, reset: &str| Window {
+            kind: kind.into(),
+            label: kind.into(),
+            percent: pct,
+            resets_at: Some(reset.into()),
+            severity: None,
+            hours: 5.0,
+        };
+        let agora = DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z").unwrap().timestamp();
+        let futuro = "2026-11-15T15:00:00Z";
+        let passado = "2026-11-15T11:00:00Z";
+        let l = |ws: Vec<Window>| Limits { account: "a".into(), fetched_ms: 0, other_identity: false, windows: ws, extra: None, breakdown: vec![] };
+        let g = Guard { enabled: true, five_hour: Some(80), seven_day: Some(90) };
+
+        // Abaixo do teto: nada.
+        assert!(guard_breach(&l(vec![w("five_hour", 79.9, futuro)]), &g, agora).is_none());
+        // No teto ou acima: dispara.
+        let b = guard_breach(&l(vec![w("five_hour", 80.0, futuro)]), &g, agora).unwrap();
+        assert_eq!((b.kind.as_str(), b.threshold), ("five_hour", 80));
+        // Desligado: nunca dispara.
+        assert!(guard_breach(&l(vec![w("five_hour", 99.0, futuro)]), &Guard { enabled: false, ..g.clone() }, agora).is_none());
+        // Janela sem teto configurado não conta.
+        assert!(guard_breach(&l(vec![w("seven_day", 99.0, futuro)]), &Guard { seven_day: None, ..g.clone() }, agora).is_none());
+        // Janela que já reiniciou: o percentual é velho.
+        assert!(guard_breach(&l(vec![w("five_hour", 99.0, passado)]), &g, agora).is_none());
+        // Duas estouradas: vence a que passou mais do próprio teto.
+        let b = guard_breach(&l(vec![w("five_hour", 85.0, futuro), w("seven_day", 99.0, futuro)]), &g, agora).unwrap();
+        assert_eq!(b.kind, "seven_day");
+        // Teto fora de 1..=100 é ignorado (config escrita à mão).
+        assert!(guard_breach(&l(vec![w("five_hour", 50.0, futuro)]), &Guard { enabled: true, five_hour: Some(0), seven_day: None }, agora).is_none());
+    }
 
     /// Tipo de janela que a tabela não conhece nunca aparece cru na tela.
     #[test]

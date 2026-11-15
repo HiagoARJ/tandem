@@ -75,6 +75,38 @@ impl Default for Alerts {
     }
 }
 
+/// Limite de consumo escolhido pelo usuário: ao chegar nele, o app PARA as conversas da conta
+/// (diferente de [`Alerts`], que só avisa). Cada conta tem o seu, em [`Config::guards`].
+///
+/// Serve para não queimar o plano inteiro numa tarefa longa: o teto do plano é 100%, este é
+/// um teto próprio, abaixo dele.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Guard {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Para quando a sessão de 5h chega a este percentual. `None` = não limita esta janela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour: Option<u8>,
+    /// Para quando a janela semanal chega a este percentual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seven_day: Option<u8>,
+}
+
+impl Guard {
+    /// Teto configurado para um tipo de janela, se o limite estiver ligado.
+    pub fn threshold(&self, kind: &str) -> Option<u8> {
+        if !self.enabled {
+            return None;
+        }
+        match kind {
+            "five_hour" => self.five_hour,
+            "seven_day" => self.seven_day,
+            _ => None,
+        }
+        .filter(|t| (1..=100).contains(t))
+    }
+}
+
 /// Preferências visuais da interface (design system "liquid glass").
 ///
 /// Ficam no `config.toml` em vez de só no `localStorage` porque o **backend** precisa delas
@@ -143,6 +175,11 @@ pub struct Config {
     pub folders: Vec<String>,
     #[serde(default)]
     pub alerts: Alerts,
+    /// Limite de consumo que PARA as conversas, POR CONTA (id da conta -> [`Guard`]). Cada
+    /// conta tem plano e folga próprios, então um teto único para todas não serviria: 80% da
+    /// corporativa e 80% da pessoal são decisões diferentes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub guards: BTreeMap<String, Guard>,
     /// Tema e nível de efeitos da interface (ver [`UiPrefs`]).
     #[serde(default)]
     pub ui: UiPrefs,
@@ -173,6 +210,7 @@ impl Default for Config {
             overrides: BTreeMap::new(),
             folders: vec![],
             alerts: Alerts::default(),
+            guards: BTreeMap::new(),
             ui: UiPrefs::default(),
         }
     }
@@ -221,6 +259,11 @@ pub fn config_path() -> PathBuf {
 }
 
 impl Config {
+    /// Limite de consumo da conta `id` (desligado, se ela não tem um).
+    pub fn guard_of(&self, id: &str) -> Guard {
+        self.guards.get(id).cloned().unwrap_or_default()
+    }
+
     /// Instrução acrescentada ao prompt de sistema do CLI (`--append-system-prompt`).
     ///
     /// Sem ela a resposta já sai no idioma do usuário, mas o raciocínio (os blocos
