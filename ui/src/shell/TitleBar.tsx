@@ -15,7 +15,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, Network, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PieChart, Plus, Users, X } from "lucide-react";
+import { Bot, Network, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PieChart, Plus, Users, X, FileKey2 } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { slide, stagger, tapIcon } from "../lib/motion";
@@ -42,6 +42,8 @@ function tabIcon(kind: TabKind) {
       return Bot;
     case "agents":
       return Network;
+    case "env":
+      return FileKey2;
     default:
       return null;
   }

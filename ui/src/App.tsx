@@ -29,6 +29,7 @@ import { UsagePage } from "./pages/UsagePage";
 import { ChatPage } from "./pages/ChatPage";
 import { SubagentPage } from "./pages/SubagentPage";
 import { AgentsPage } from "./agents/AgentsPage";
+import { EnvPage } from "./git/Env";
 import { useApp } from "./stores/app";
 import { useTheme } from "./stores/theme";
 import { useUi } from "./stores/ui";
@@ -53,6 +54,8 @@ function TabView({ tab }: { tab: Tab }) {
       return <SubagentPage path={tab.kind.ref.path} label={tab.kind.ref.label} />;
     case "agents":
       return <AgentsPage target={tab.kind.target} chatTab={tab.kind.chatTab} />;
+    case "env":
+      return <EnvPage repo={tab.kind.repo} path={tab.kind.path} />;
   }
 }
 

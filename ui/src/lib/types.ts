@@ -374,7 +374,12 @@ export type TabKind =
    * Única por conversa. `chatTab` é a aba de chat de onde foi aberto (para ler o estado ao
    * vivo dos sub-agentes); fica FORA da comparação de `sameTab`.
    */
-  | { kind: "agents"; target: ChatTarget; chatTab?: number };
+  | { kind: "agents"; target: ChatTarget; chatTab?: number }
+  /**
+   * Editor de um arquivo `.env` (`ui/src/git/Env.tsx`). A aba guarda só ONDE o arquivo está;
+   * o conteúdo é segredo e nunca entra aqui (isto vai para o `localStorage` ao lembrar as abas).
+   */
+  | { kind: "env"; repo: string; path: string };
 
 export interface Tab {
   id: number;
@@ -405,5 +410,6 @@ export function sameTab(a: TabKind, b: TabKind): boolean {
   if (a.kind === "chat" && b.kind === "chat") return sameSession(a.target, b.target);
   if (a.kind === "subagent" && b.kind === "subagent") return sameFile(a.ref.path, b.ref.path);
   if (a.kind === "agents" && b.kind === "agents") return sameSession(a.target, b.target);
+  if (a.kind === "env" && b.kind === "env") return sameFile(a.repo, b.repo) && a.path === b.path;
   return true; // `usage` e `accounts` são únicas.
 }

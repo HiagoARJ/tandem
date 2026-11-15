@@ -250,5 +250,10 @@ export function tabLabel(kind: TabKind, colorOf: (id: string) => string): { titl
         title: kind.target.session?.title ? `Agentes · ${kind.target.session.title}` : "Agentes",
         color: colorOf(kind.target.account),
       };
+    case "env": {
+      // Nome do arquivo + repositório: dois `.env` de projetos diferentes não podem se confundir.
+      const repo = kind.repo.split(/[\\/]/).filter(Boolean).pop() ?? kind.repo;
+      return { title: `${kind.path.split("/").pop()} · ${repo}`, color: null };
+    }
   }
 }

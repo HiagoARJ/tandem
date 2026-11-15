@@ -52,6 +52,7 @@ import { ConfirmModal } from "../components/Modal";
 import { Tooltip } from "../components/Tooltip";
 import { gitApi } from "./api";
 import { openChatAt, type DiffTarget } from "./dialogs";
+import { EnvGroup } from "./Env";
 import { runningOf, useGit } from "./store";
 import { conflicts, insidePath, staged, unstaged, type Change, type Package, type RemoteOp, type RepoStatus } from "./types";
 
@@ -550,6 +551,8 @@ export function RepoCard({
             )}
           />
           {repo.truncated && <p className="mt-1 text-2xs text-warn-text">Lista cortada: há mudanças demais (falta um .gitignore?).</p>}
+
+          <EnvGroup repo={repo.path} />
 
           {packages && packages.length > 0 && <RunRow repo={repo} packages={packages} />}
         </div>
