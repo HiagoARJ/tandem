@@ -14,11 +14,13 @@
         var r = document.documentElement;
         try {
           var p = JSON.parse(localStorage.getItem("relay.ui") || "{}");
-          var themes = ["aurora", "tahoe", "sunset", "ocean", "forest", "mono"];
+          var themes = ["aurora", "tahoe", "sunset", "ocean", "forest", "mono", "constellation", "liquid", "boreal", "ferrugem", "terminal", "bento", "brutal", "synthwave", "papel", "abissal", "holo", "argila", "noir", "musgo", "blueprint", "deco", "gelo", "pixel", "memphis", "relevo", "cosmos", "mesh", "sakura", "turbo", "suico", "lousa"];
+          // Temas claros fixos (os mesmos `light: true` de `src/stores/theme.ts`).
+          var claros = ["liquid", "bento", "brutal", "papel", "holo", "argila", "musgo", "gelo", "memphis", "relevo", "mesh", "sakura", "suico"];
           var t = themes.indexOf(p.theme) >= 0 ? p.theme : "aurora";
           var fx = ["full", "subtle", "off"].indexOf(p.effects) >= 0 ? p.effects : "full";
-          // Só o tema `tahoe` acompanha o claro/escuro do Windows; os outros cinco são escuros.
-          var claro = t === "tahoe" && matchMedia("(prefers-color-scheme: light)").matches;
+          // O `tahoe` acompanha o claro/escuro do Windows; os outros são fixos.
+          var claro = claros.indexOf(t) >= 0 || (t === "tahoe" && matchMedia("(prefers-color-scheme: light)").matches);
           r.setAttribute("data-theme", t);
           r.setAttribute("data-mode", claro ? "light" : "dark");
           r.setAttribute("data-fx", fx);

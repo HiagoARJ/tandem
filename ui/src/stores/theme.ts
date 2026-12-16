@@ -36,6 +36,8 @@ export interface ThemeDef {
   hint: string;
   /** Acompanha o claro/escuro do Windows? Só o `tahoe`. */
   auto: boolean;
+  /** Tema claro fixo (não segue o Windows). */
+  light?: boolean;
   /** Três cores para a amostra do seletor (acento, acento 2, acento 3 no modo escuro). */
   swatch: [string, string, string];
 }
@@ -47,6 +49,35 @@ export const THEMES: ThemeDef[] = [
   { id: "ocean", name: "Ocean", hint: "Escuro frio — ciano, turquesa e índigo", auto: false, swatch: ["#38bdf8", "#2dd4bf", "#818cf8"] },
   { id: "forest", name: "Forest", hint: "Escuro verde — esmeralda, lima e turquesa", auto: false, swatch: ["#34d399", "#a3e635", "#2dd4bf"] },
   { id: "mono", name: "Mono", hint: "Cinza puro, sem matiz", auto: false, swatch: ["#e4e4e7", "#a1a1aa", "#52525b"] },
+  // Do OpenShark, com cena animada em canvas (`shell/ThemeScene.tsx`).
+  { id: "constellation", name: "Constelação", hint: "Céu escuro com partículas que seguem o cursor", auto: false, swatch: ["#9aa5ff", "#c4b5fd", "#c8d0ff"] },
+  // Do canvas "Temas modernos — Rust + React" (claude.ai), completos como no OpenShark: cena
+  // animada, fontes, raios e estilo de componente em `themes-scenes.css`. Os claros têm `light: true`.
+  { id: "liquid", name: "Liquid Glass", hint: "Claro e translúcido — anil, rosa e menta", auto: false, light: true, swatch: ["#3a2bd9", "#9c0054", "#005a47"] },
+  { id: "boreal", name: "Aurora Boreal", hint: "Escuro e luminoso — violeta, ciano e verde-boreal", auto: false, swatch: ["#c4b5fd", "#67e8f9", "#6ef7c0"] },
+  { id: "ferrugem", name: "Ferrugem", hint: "Escuro e quente — brasa, âmbar e cobre", auto: false, swatch: ["#ffb347", "#ff9c60", "#ffd08a"] },
+  { id: "terminal", name: "Terminal Neon", hint: "Escuro e monoespaçado — verde neon e âmbar", auto: false, swatch: ["#39ff88", "#ffd23f", "#a6ffc8"] },
+  { id: "bento", name: "Bento Claro", hint: "Claro e neutro — azul, grafite e pedra", auto: false, light: true, swatch: ["#1044ce", "#2b2b31", "#57534e"] },
+  { id: "brutal", name: "Neo-Brutal", hint: "Claro e chapado — rosa, azul elétrico e amarelo", auto: false, light: true, swatch: ["#a80048", "#283cd5", "#645100"] },
+  { id: "synthwave", name: "Synthwave", hint: "Escuro e retrô — rosa neon, ciano e laranja", auto: false, swatch: ["#ff8fb8", "#3df5ff", "#ffb13d"] },
+  { id: "papel", name: "Papel & Tinta", hint: "Claro e impresso — vermelho de tinta, sépia e azul-tinteiro", auto: false, light: true, swatch: ["#9f1502", "#4a4339", "#2b4a6f"] },
+  { id: "abissal", name: "Abissal", hint: "Escuro e profundo — verde-água, violeta e azul-marinho", auto: false, swatch: ["#2cf6d0", "#c5a9ff", "#7fdcff"] },
+  { id: "holo", name: "Holográfico", hint: "Claro e iridescente — lilás, ciano e rosa", auto: false, light: true, swatch: ["#4a31c9", "#005c6d", "#9c1868"] },
+  { id: "argila", name: "Argila", hint: "Claro e fofo — roxo, rosa-chiclete e menta", auto: false, light: true, swatch: ["#4d25d4", "#990953", "#005943"] },
+  { id: "noir", name: "Noir", hint: "Escuro e austero — branco, cinza e um vermelho", auto: false, swatch: ["#fafafa", "#ff8a80", "#c4c4c4"] },
+  { id: "musgo", name: "Musgo", hint: "Claro e orgânico — verde-musgo, terracota e sálvia", auto: false, light: true, swatch: ["#2a5836", "#89350f", "#455520"] },
+  { id: "blueprint", name: "Blueprint", hint: "Escuro e técnico — amarelo de cota, branco e azul-cianótipo", auto: false, swatch: ["#ffd23f", "#f2f7ff", "#b5dbff"] },
+  { id: "deco", name: "Déco", hint: "Escuro e dourado — ouro, bronze e marfim", auto: false, swatch: ["#e6c26e", "#d9ae55", "#fff4cf"] },
+  { id: "gelo", name: "Gelo", hint: "Claro e gelado — cobalto, ciano-gelo e aço", auto: false, light: true, swatch: ["#004e9c", "#005770", "#37536e"] },
+  { id: "pixel", name: "Pixel", hint: "Escuro e 8-bit — amarelo, verde e ciano", auto: false, swatch: ["#ffd48a", "#a7f070", "#73eff7"] },
+  { id: "memphis", name: "Memphis", hint: "Claro e pop — rosa, turquesa e roxo", auto: false, light: true, swatch: ["#a7004b", "#005e55", "#3f3fc2"] },
+  { id: "relevo", name: "Relevo", hint: "Claro e macio — azul, ardósia e cinza-névoa", auto: false, light: true, swatch: ["#0a3ab7", "#3f495a", "#00505a"] },
+  { id: "cosmos", name: "Cosmos", hint: "Escuro e estelar — ouro, violeta e rosa-nebulosa", auto: false, swatch: ["#f5c95b", "#c9b8ff", "#f0a6d8"] },
+  { id: "mesh", name: "Mesh", hint: "Claro sobre cor viva — violeta, magenta e ciano", auto: false, light: true, swatch: ["#4b1fd1", "#a3134b", "#005b6f"] },
+  { id: "sakura", name: "Sakura", hint: "Claro e delicado — rosa-cereja, pétala e matchá", auto: false, light: true, swatch: ["#9a1e4e", "#8e2e53", "#3a5924"] },
+  { id: "turbo", name: "Turbo", hint: "Escuro e veloz — verde-limão, vermelho e prata", auto: false, swatch: ["#d7ff2f", "#ffa0a7", "#c4c8d0"] },
+  { id: "suico", name: "Suíço", hint: "Claro e rigoroso — vermelho, preto e cinza", auto: false, light: true, swatch: ["#aa0300", "#0a0a0a", "#333333"] },
+  { id: "lousa", name: "Lousa", hint: "Escuro e escolar — giz amarelo, rosa e azul", auto: false, swatch: ["#f7e27c", "#ffc0ce", "#a0d9f1"] },
 ];
 
 export interface FxDef {
@@ -89,7 +120,8 @@ const mqReduced = mq("(prefers-reduced-motion: reduce)");
 /** O tema `theme` fica claro ou escuro, considerando o modo do Windows? */
 function resolveMode(theme: ThemeId, systemDark: boolean): "dark" | "light" {
   const def = THEMES.find((t) => t.id === theme);
-  return def?.auto && !systemDark ? "light" : "dark";
+  if (def?.auto) return systemDark ? "dark" : "light";
+  return def?.light ? "light" : "dark";
 }
 
 /* =============================================================================================

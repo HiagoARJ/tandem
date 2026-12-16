@@ -1,0 +1,119 @@
+/* Fontes dos 25 temas da coleção (as mesmas do OpenShark), embutidas no app: a CSP proíbe fonte
+   da rede (`font-src 'self' data:`). Só o subconjunto latino e só os pesos que a interface usa:
+   400 (corpo), 500 (botão), 600 (títulos e rótulos; o `font-bold` cai no 600 por falta do 700) e,
+   nas fontes de título, o peso único que o tema pede. O navegador só baixa a fonte do tema em uso,
+   então o custo de ter as 33 aqui é de tamanho do instalador, não de memória. */
+
+/* liquid */
+@import "@fontsource/manrope/latin-400.css";
+@import "@fontsource/manrope/latin-500.css";
+@import "@fontsource/manrope/latin-600.css";
+/* boreal, cosmos, mesh */
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+/* boreal (títulos) */
+@import "@fontsource/space-grotesk/latin-600.css";
+/* ferrugem */
+@import "@fontsource/sora/latin-400.css";
+@import "@fontsource/sora/latin-500.css";
+@import "@fontsource/sora/latin-600.css";
+/* terminal */
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-600.css";
+/* bento */
+@import "@fontsource/instrument-sans/latin-400.css";
+@import "@fontsource/instrument-sans/latin-500.css";
+@import "@fontsource/instrument-sans/latin-600.css";
+/* brutal (900 nos títulos e botões) */
+@import "@fontsource/archivo/latin-400.css";
+@import "@fontsource/archivo/latin-500.css";
+@import "@fontsource/archivo/latin-600.css";
+@import "@fontsource/archivo/latin-900.css";
+/* synthwave */
+@import "@fontsource/chakra-petch/latin-400.css";
+@import "@fontsource/chakra-petch/latin-500.css";
+@import "@fontsource/chakra-petch/latin-600.css";
+/* papel */
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+/* papel (títulos) */
+@import "@fontsource/fraunces/latin-700.css";
+/* abissal */
+@import "@fontsource/outfit/latin-400.css";
+@import "@fontsource/outfit/latin-500.css";
+@import "@fontsource/outfit/latin-600.css";
+/* holo */
+@import "@fontsource/plus-jakarta-sans/latin-400.css";
+@import "@fontsource/plus-jakarta-sans/latin-500.css";
+@import "@fontsource/plus-jakarta-sans/latin-600.css";
+/* argila (800 nos títulos) */
+@import "@fontsource/nunito/latin-400.css";
+@import "@fontsource/nunito/latin-600.css";
+@import "@fontsource/nunito/latin-800.css";
+/* noir */
+@import "@fontsource/inter-tight/latin-400.css";
+@import "@fontsource/inter-tight/latin-500.css";
+@import "@fontsource/inter-tight/latin-600.css";
+/* musgo */
+@import "@fontsource/dm-sans/latin-400.css";
+@import "@fontsource/dm-sans/latin-500.css";
+@import "@fontsource/dm-sans/latin-600.css";
+/* musgo (títulos) */
+@import "@fontsource/dm-serif-display/latin-400.css";
+/* blueprint */
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+/* deco */
+@import "@fontsource/jost/latin-400.css";
+@import "@fontsource/jost/latin-500.css";
+@import "@fontsource/jost/latin-600.css";
+/* deco (títulos) */
+@import "@fontsource/cinzel/latin-700.css";
+/* gelo */
+@import "@fontsource/urbanist/latin-400.css";
+@import "@fontsource/urbanist/latin-500.css";
+@import "@fontsource/urbanist/latin-600.css";
+/* pixel */
+@import "@fontsource/pixelify-sans/latin-400.css";
+@import "@fontsource/pixelify-sans/latin-500.css";
+@import "@fontsource/pixelify-sans/latin-600.css";
+/* pixel (títulos) */
+@import "@fontsource/press-start-2p/latin-400.css";
+/* memphis (800 nos títulos e botões) */
+@import "@fontsource/rubik/latin-400.css";
+@import "@fontsource/rubik/latin-500.css";
+@import "@fontsource/rubik/latin-600.css";
+@import "@fontsource/rubik/latin-800.css";
+/* relevo */
+@import "@fontsource/poppins/latin-400.css";
+@import "@fontsource/poppins/latin-500.css";
+@import "@fontsource/poppins/latin-600.css";
+/* cosmos (títulos) */
+@import "@fontsource/syne/latin-800.css";
+/* mesh (títulos) */
+@import "@fontsource/unbounded/latin-700.css";
+/* sakura */
+@import "@fontsource/zen-maru-gothic/latin-400.css";
+@import "@fontsource/zen-maru-gothic/latin-500.css";
+@import "@fontsource/zen-maru-gothic/latin-700.css";
+/* sakura (títulos) */
+@import "@fontsource/shippori-mincho/latin-700.css";
+/* turbo */
+@import "@fontsource/barlow/latin-400.css";
+@import "@fontsource/barlow/latin-500.css";
+@import "@fontsource/barlow/latin-600.css";
+/* turbo (títulos e botões) */
+@import "@fontsource/barlow-condensed/latin-800-italic.css";
+/* suico (900 nos títulos) */
+@import "@fontsource/hanken-grotesk/latin-400.css";
+@import "@fontsource/hanken-grotesk/latin-500.css";
+@import "@fontsource/hanken-grotesk/latin-600.css";
+@import "@fontsource/hanken-grotesk/latin-900.css";
+/* lousa */
+@import "@fontsource/patrick-hand/latin-400.css";
+/* lousa (títulos e botões) */
+@import "@fontsource/caveat/latin-700.css";

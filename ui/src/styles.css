@@ -13,8 +13,8 @@
 
    Quem escreve isso no `<html>` é o motor de temas (`src/stores/theme.ts`):
 
-     data-theme="aurora|tahoe|sunset|ocean|forest|mono"
-     data-mode="dark|light"     (resolvido; só o tema `tahoe` muda com o do Windows)
+     data-theme="<id>"         (um dos `THEMES` de `src/stores/theme.ts`)
+     data-mode="dark|light"     (resolvido: fixo nos temas claros e escuros; o `tahoe` segue o Windows)
      data-fx="full|subtle|off"
      data-motion="full|reduced" (`reduced` também vem de `prefers-reduced-motion`)
      data-backdrop="mica|acrylic|none"  (o que o Rust conseguiu aplicar na janela)
@@ -31,6 +31,11 @@
    ============================================================================================= */
 
 @import "tailwindcss";
+/* Cenas, fontes, raios e estilo de componente dos 25 temas da coleção (os que vieram do
+   OpenShark). Importado logo aqui, ANTES do resto, de propósito: os blocos `:root[data-theme]` de
+   lá têm a mesma especificidade do `:root[data-fx="off"]` daqui, e quem vem depois ganha — assim
+   o nível de efeitos "off" continua devolvendo o vidro sólido em qualquer tema. */
+@import "./themes-scenes.css";
 
 /* Variantes para escrever `light:` e `fx-off:` nas classes do Tailwind. O modo é resolvido em JS
    e escrito em `data-mode`, então o CSS nunca precisa consultar `prefers-color-scheme` (o script
@@ -425,6 +430,961 @@
   --aurora-1: color-mix(in srgb, #ffffff 5%, transparent);
   --aurora-2: transparent;
   --aurora-3: transparent;
+}
+
+/* Temas do canvas "25 temas" convertidos para os tokens do Relay. Gerado por contraste.py:
+   todo texto/ícone >= 4.5:1 e todo --cat >= 3:1 sobre o vidro nível 1 (78%) no pior papel de
+   parede; --accent-fg >= 4.5:1 sobre --accent. */
+
+/* ---- liquid: vidro leitoso sobre manchas pastel, anil + rosa + menta --------------------- */
+:root[data-theme="liquid"] {
+  color-scheme: light;
+  --app-bg: #e4dcfb;
+  --glass-tint: #f7f5ff;
+  --shadow-color: #281e5a;
+
+  --text-1: #1b1740;
+  --text-2: #2f2a5c;
+  --text-3: #4a4578;
+
+  --accent: #4b3bff;
+  --accent-text: #3a2bd9;
+  --accent-fg: #ffffff;
+  --accent-2: #e0468e;
+  --accent-2-text: #9c0054;
+  --accent-3: #1fae8c;
+  --accent-3-text: #005a47;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9c1617;
+  --info: #1d4ed8;
+  --info-text: #1843ba;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #5b8cff 30%, transparent);
+  --aurora-2: color-mix(in srgb, #ff7ac3 26%, transparent);
+  --aurora-3: color-mix(in srgb, #7af0d0 24%, transparent);
+}
+
+/* ---- boreal: noite azul-marinho com faixas de luz, violeta + ciano + verde-boreal -------- */
+:root[data-theme="boreal"] {
+  color-scheme: dark;
+  --app-bg: #070b1a;
+  --glass-tint: #0d1228;
+  --shadow-color: #000000;
+
+  --text-1: #eef1ff;
+  --text-2: #c5cbea;
+  --text-3: #abb4d9;
+
+  --accent: #a78bfa;
+  --accent-text: #c4b5fd;
+  --accent-fg: #070b1a;
+  --accent-2: #0e7490;
+  --accent-2-text: #67e8f9;
+  --accent-3: #0f8f62;
+  --accent-3-text: #6ef7c0;
+
+  --aurora-1: color-mix(in srgb, #7c5cff 26%, transparent);
+  --aurora-2: color-mix(in srgb, #22d3ee 18%, transparent);
+  --aurora-3: color-mix(in srgb, #34f5a4 14%, transparent);
+}
+
+/* ---- ferrugem: brasa e metal oxidado, laranja + âmbar + cobre ---------------------------- */
+:root[data-theme="ferrugem"] {
+  color-scheme: dark;
+  --app-bg: #1a0b06;
+  --glass-tint: #220e08;
+  --shadow-color: #000000;
+
+  --text-1: #fff1e6;
+  --text-2: #f0cdb8;
+  --text-3: #e0b79e;
+
+  --accent: #ff8a2b;
+  --accent-text: #ffb347;
+  --accent-fg: #2a0f04;
+  --accent-2: #c2410c;
+  --accent-2-text: #ff9c60;
+  --accent-3: #b7791f;
+  --accent-3-text: #ffd08a;
+
+  --info: #c2410c;
+  --info-text: #ffc06a;
+
+  --aurora-1: color-mix(in srgb, #ff6a1a 24%, transparent);
+  --aurora-2: color-mix(in srgb, #c2410c 20%, transparent);
+  --aurora-3: color-mix(in srgb, #ffc06a 8%, transparent);
+}
+
+/* ---- terminal: fósforo verde sobre preto, monoespaçada e cantos quase retos -------------- */
+:root[data-theme="terminal"] {
+  color-scheme: dark;
+  --app-bg: #070b08;
+  --glass-tint: #0c140e;
+  --shadow-color: #000000;
+
+  --text-1: #d7ffd9;
+  --text-2: #a9ddb3;
+  --text-3: #8fcb9b;
+
+  --accent: #39ff88;
+  --accent-text: #39ff88;
+  --accent-fg: #04130a;
+  --accent-2: #ffd23f;
+  --accent-2-text: #ffd23f;
+  --accent-3: #1f8a4c;
+  --accent-3-text: #a6ffc8;
+
+  --ok: #15803d;
+  --ok-text: #39ff88;
+  --warn-text: #ffd23f;
+
+  --aurora-1: color-mix(in srgb, #39ff88 10%, transparent);
+  --aurora-2: color-mix(in srgb, #39ff88 6%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- bento: blocos brancos sobre papel neutro, azul + grafite + pedra -------------------- */
+:root[data-theme="bento"] {
+  color-scheme: light;
+  --app-bg: #f1f1ec;
+  --glass-tint: #ffffff;
+  --shadow-color: #17171a;
+
+  --text-1: #17171a;
+  --text-2: #3d3d44;
+  --text-3: #4a4a52;
+
+  --accent: #2e6afe;
+  --accent-text: #1044ce;
+  --accent-fg: #ffffff;
+  --accent-2: #17171a;
+  --accent-2-text: #2b2b31;
+  --accent-3: #78716c;
+  --accent-3-text: #57534e;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #2f6bff 6%, transparent);
+  --aurora-2: color-mix(in srgb, #d9d9d2 40%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- brutal: amarelo chapado, preto e cantos retos, rosa + azul elétrico ----------------- */
+:root[data-theme="brutal"] {
+  color-scheme: light;
+  --app-bg: #ffe14d;
+  --glass-tint: #ffffff;
+  --shadow-color: #111111;
+
+  --text-1: #111111;
+  --text-2: #2a2a2a;
+  --text-3: #3a3a3a;
+
+  --accent: #ff6fa3;
+  --accent-text: #a80048;
+  --accent-fg: #111111;
+  --accent-2: #3d5afe;
+  --accent-2-text: #283cd5;
+  --accent-3: #ffe14d;
+  --accent-3-text: #645100;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: transparent;
+  --aurora-2: transparent;
+  --aurora-3: transparent;
+}
+
+/* ---- synthwave: pôr do sol retrô dos anos 80, rosa neon + ciano + laranja ---------------- */
+:root[data-theme="synthwave"] {
+  color-scheme: dark;
+  --app-bg: #14042b;
+  --glass-tint: #1a0636;
+  --shadow-color: #000000;
+
+  --text-1: #fdebff;
+  --text-2: #ebd3f9;
+  --text-3: #e3c4f5;
+
+  --accent: #ff5c95;
+  --accent-text: #ff8fb8;
+  --accent-fg: #14042b;
+  --accent-2: #0891b2;
+  --accent-2-text: #3df5ff;
+  --accent-3: #ff7a3d;
+  --accent-3-text: #ffb13d;
+
+  --aurora-1: color-mix(in srgb, #ff3d81 24%, transparent);
+  --aurora-2: color-mix(in srgb, #3df5ff 12%, transparent);
+  --aurora-3: color-mix(in srgb, #ffb13d 14%, transparent);
+}
+
+/* ---- papel: papel creme de revista, tinta preta e um vermelho, cantos finos -------------- */
+:root[data-theme="papel"] {
+  color-scheme: light;
+  --app-bg: #f1e9d8;
+  --glass-tint: #fbf7ee;
+  --shadow-color: #1d1a16;
+
+  --text-1: #1d1a16;
+  --text-2: #3f392f;
+  --text-3: #554e42;
+
+  --accent: #b02a18;
+  --accent-text: #9f1502;
+  --accent-fg: #fbf7ee;
+  --accent-2: #5b5347;
+  --accent-2-text: #4a4339;
+  --accent-3: #2b4a6f;
+  --accent-3-text: #2b4a6f;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b02a18;
+  --danger-text: #972111;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: transparent;
+  --aurora-2: transparent;
+  --aurora-3: transparent;
+}
+
+/* ---- abissal: fundo do mar, azul que escurece e verde-água bioluminescente --------------- */
+:root[data-theme="abissal"] {
+  color-scheme: dark;
+  --app-bg: #021320;
+  --glass-tint: #031828;
+  --shadow-color: #000000;
+
+  --text-1: #e3fbff;
+  --text-2: #c2e4ec;
+  --text-3: #a5cfd9;
+
+  --accent: #2cf6d0;
+  --accent-text: #2cf6d0;
+  --accent-fg: #02131c;
+  --accent-2: #8b5cf6;
+  --accent-2-text: #c5a9ff;
+  --accent-3: #0e7490;
+  --accent-3-text: #7fdcff;
+
+  --aurora-1: color-mix(in srgb, #2cf6d0 14%, transparent);
+  --aurora-2: color-mix(in srgb, #0b6a96 30%, transparent);
+  --aurora-3: color-mix(in srgb, #b58cff 10%, transparent);
+}
+
+/* ---- holo: painéis perolados sobre brilho iridescente, lilás + ciano + rosa -------------- */
+:root[data-theme="holo"] {
+  color-scheme: light;
+  --app-bg: #f2f0f8;
+  --glass-tint: #ffffff;
+  --shadow-color: #2a1f5c;
+
+  --text-1: #1a1530;
+  --text-2: #37305a;
+  --text-3: #4d4670;
+
+  --accent: #a98bff;
+  --accent-text: #4a31c9;
+  --accent-fg: #1a1530;
+  --accent-2: #6fdbff;
+  --accent-2-text: #005c6d;
+  --accent-3: #ff8fd0;
+  --accent-3-text: #9c1868;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #9af0ff 34%, transparent);
+  --aurora-2: color-mix(in srgb, #ffbde6 32%, transparent);
+  --aurora-3: color-mix(in srgb, #c9b6ff 30%, transparent);
+}
+
+/* ---- argila: massinha lilás fofinha, roxo + rosa-chiclete + menta ------------------------ */
+:root[data-theme="argila"] {
+  color-scheme: light;
+  --app-bg: #e4deff;
+  --glass-tint: #f6f3ff;
+  --shadow-color: #3a2a8a;
+
+  --text-1: #2b2350;
+  --text-2: #453c73;
+  --text-3: #4f457f;
+
+  --accent: #6a4df5;
+  --accent-text: #4d25d4;
+  --accent-fg: #ffffff;
+  --accent-2: #ff9cc2;
+  --accent-2-text: #990953;
+  --accent-3: #84e5c8;
+  --accent-3-text: #005943;
+
+  --ok: #047857;
+  --ok-text: #015941;
+  --warn: #a16207;
+  --warn-text: #82380b;
+  --danger: #b91c1c;
+  --danger-text: #9a1415;
+  --info: #1d4ed8;
+  --info-text: #1741b8;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #017756;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #6a4df5 14%, transparent);
+  --aurora-2: color-mix(in srgb, #ff9cc2 18%, transparent);
+  --aurora-3: color-mix(in srgb, #84e5c8 16%, transparent);
+}
+
+/* ---- noir: preto absoluto e branco, com um único ponto vermelho -------------------------- */
+:root[data-theme="noir"] {
+  color-scheme: dark;
+  --app-bg: #000000;
+  --glass-tint: #0a0a0a;
+  --shadow-color: #000000;
+
+  --text-1: #fafafa;
+  --text-2: #c4c4c4;
+  --text-3: #b4b4b4;
+
+  --accent: #fafafa;
+  --accent-text: #fafafa;
+  --accent-fg: #000000;
+  --accent-2: #ff453a;
+  --accent-2-text: #ff8a80;
+  --accent-3: #525252;
+  --accent-3-text: #c4c4c4;
+
+  --danger-text: #ff8a80;
+  --info: #525252;
+  --info-text: #e5e5e5;
+
+  --aurora-1: transparent;
+  --aurora-2: transparent;
+  --aurora-3: transparent;
+}
+
+/* ---- musgo: verdes de floresta e terracota sobre papel de folha -------------------------- */
+:root[data-theme="musgo"] {
+  color-scheme: light;
+  --app-bg: #e6ecd8;
+  --glass-tint: #f8f9f0;
+  --shadow-color: #1f3a24;
+
+  --text-1: #1f2a1a;
+  --text-2: #3a4732;
+  --text-3: #46533c;
+
+  --accent: #2f5d3a;
+  --accent-text: #2a5836;
+  --accent-fg: #f8f9f0;
+  --accent-2: #b4532a;
+  --accent-2-text: #89350f;
+  --accent-3: #6b7f3a;
+  --accent-3-text: #455520;
+
+  --ok: #2f5d3a;
+  --ok-text: #2a5836;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #bdd39c 30%, transparent);
+  --aurora-2: color-mix(in srgb, #b4532a 8%, transparent);
+  --aurora-3: color-mix(in srgb, #2f5d3a 8%, transparent);
+}
+
+/* ---- blueprint: planta de engenharia: azul cianótipo, linha branca e cotas amarelas ------ */
+:root[data-theme="blueprint"] {
+  color-scheme: dark;
+  --app-bg: #0b3d91;
+  --glass-tint: #08306f;
+  --shadow-color: #020c22;
+
+  --text-1: #f2f7ff;
+  --text-2: #d6e5ff;
+  --text-3: #c6dafb;
+
+  --accent: #ffd23f;
+  --accent-text: #ffd23f;
+  --accent-fg: #08306f;
+  --accent-2: #f2f7ff;
+  --accent-2-text: #f2f7ff;
+  --accent-3: #3b82c4;
+  --accent-3-text: #b5dbff;
+
+  --ok-text: #61edd7;
+  --warn-text: #ffd23f;
+  --danger-text: #ffc9cf;
+  --info: #1d4ed8;
+  --info-text: #c6dafb;
+
+  --cat-1: #a1abff;
+  --cat-2: #22d3ee;
+  --cat-3: #34d399;
+  --cat-4: #fbbf24;
+  --cat-5: #ff908d;
+  --cat-6: #ff8ac5;
+  --cat-7: #b8a3ff;
+  --cat-8: #a3e635;
+
+  --aurora-1: color-mix(in srgb, #ffffff 8%, transparent);
+  --aurora-2: color-mix(in srgb, #1e5bc6 40%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- deco: anos 20 em preto e ouro, cantos retos ----------------------------------------- */
+:root[data-theme="deco"] {
+  color-scheme: dark;
+  --app-bg: #0c0c0f;
+  --glass-tint: #121216;
+  --shadow-color: #000000;
+
+  --text-1: #f5ecd7;
+  --text-2: #dccfb0;
+  --text-3: #cdbf9f;
+
+  --accent: #e6c26e;
+  --accent-text: #e6c26e;
+  --accent-fg: #15120a;
+  --accent-2: #b8892e;
+  --accent-2-text: #d9ae55;
+  --accent-3: #8a7a55;
+  --accent-3-text: #fff4cf;
+
+  --warn-text: #ffe08a;
+
+  --aurora-1: color-mix(in srgb, #c9a24b 14%, transparent);
+  --aurora-2: color-mix(in srgb, #c79a3c 8%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- gelo: vidro jateado em azul ártico, cobalto + ciano-gelo + aço ---------------------- */
+:root[data-theme="gelo"] {
+  color-scheme: light;
+  --app-bg: #d5ebfb;
+  --glass-tint: #f4faff;
+  --shadow-color: #0b3c6e;
+
+  --text-1: #0b2a45;
+  --text-2: #24425e;
+  --text-3: #37536e;
+
+  --accent: #0b5cb0;
+  --accent-text: #004e9c;
+  --accent-fg: #ffffff;
+  --accent-2: #5ed3f3;
+  --accent-2-text: #005770;
+  --accent-3: #5b7c99;
+  --accent-3-text: #37536e;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #0b5cb0;
+  --info-text: #004e9c;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #ffffff 60%, transparent);
+  --aurora-2: color-mix(in srgb, #5ed3f3 22%, transparent);
+  --aurora-3: color-mix(in srgb, #b9dbf5 50%, transparent);
+}
+
+/* ---- pixel: videogame 8-bit (paleta Sweetie-16), cantos retos ---------------------------- */
+:root[data-theme="pixel"] {
+  color-scheme: dark;
+  --app-bg: #1a1c2c;
+  --glass-tint: #253063;
+  --shadow-color: #0c0d16;
+
+  --text-1: #f4f4f4;
+  --text-2: #d8e0f7;
+  --text-3: #cfdbf7;
+
+  --accent: #ffcd75;
+  --accent-text: #ffd48a;
+  --accent-fg: #1a1c2c;
+  --accent-2: #38b764;
+  --accent-2-text: #a7f070;
+  --accent-3: #257179;
+  --accent-3-text: #73eff7;
+
+  --ok: #257179;
+  --ok-text: #a7f070;
+  --warn-text: #ffd48a;
+  --danger: #b13e53;
+  --danger-text: #ffcfd4;
+  --info: #3b5dc9;
+  --info-text: #73eff7;
+
+  --cat-1: #73eff7;
+  --cat-2: #a7f070;
+  --cat-3: #ffcd75;
+  --cat-4: #ff9876;
+  --cat-5: #f4a3c8;
+  --cat-6: #6abaff;
+  --cat-7: #4fcb76;
+  --cat-8: #f4f4f4;
+
+  --aurora-1: color-mix(in srgb, #41a6f6 12%, transparent);
+  --aurora-2: color-mix(in srgb, #b13e53 12%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- memphis: anos 80 geométricos: creme, preto e cores primárias pop -------------------- */
+:root[data-theme="memphis"] {
+  color-scheme: light;
+  --app-bg: #fff3dc;
+  --glass-tint: #ffffff;
+  --shadow-color: #1a1a1a;
+
+  --text-1: #1a1a1a;
+  --text-2: #3a3a3a;
+  --text-3: #4a4a4a;
+
+  --accent: #ff7fa6;
+  --accent-text: #a7004b;
+  --accent-fg: #1a1a1a;
+  --accent-2: #1fb5a8;
+  --accent-2-text: #005e55;
+  --accent-3: #5b5bd6;
+  --accent-3-text: #3f3fc2;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #ffc93c 26%, transparent);
+  --aurora-2: color-mix(in srgb, #1fb5a8 16%, transparent);
+  --aurora-3: color-mix(in srgb, #ff5d8f 14%, transparent);
+}
+
+/* ---- relevo: neumorfismo: tudo da cor do fundo, só luz e sombra, azul de destaque -------- */
+:root[data-theme="relevo"] {
+  color-scheme: light;
+  --app-bg: #e6eaf0;
+  --glass-tint: #e6eaf0;
+  --shadow-color: #4a5568;
+
+  --text-1: #2a3342;
+  --text-2: #3f495a;
+  --text-3: #3e495b;
+
+  --accent: #2458d6;
+  --accent-text: #0a3ab7;
+  --accent-fg: #ffffff;
+  --accent-2: #5a6b8c;
+  --accent-2-text: #3f495a;
+  --accent-3: #2f8f9d;
+  --accent-3-text: #00505a;
+
+  --ok: #047857;
+  --ok-text: #00533c;
+  --warn: #a16207;
+  --warn-text: #7b3202;
+  --danger: #b91c1c;
+  --danger-text: #93070e;
+  --info: #1d4ed8;
+  --info-text: #123bb2;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #007051;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #bd165c;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #ffffff 55%, transparent);
+  --aurora-2: color-mix(in srgb, #c3c9d3 45%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- cosmos: céu profundo violeta com ouro de estrela-guia ------------------------------- */
+:root[data-theme="cosmos"] {
+  color-scheme: dark;
+  --app-bg: #0a0620;
+  --glass-tint: #120a30;
+  --shadow-color: #000000;
+
+  --text-1: #f3eeff;
+  --text-2: #d5ccf0;
+  --text-3: #c9beea;
+
+  --accent: #f5c95b;
+  --accent-text: #f5c95b;
+  --accent-fg: #1a1030;
+  --accent-2: #7c5cff;
+  --accent-2-text: #c9b8ff;
+  --accent-3: #b83280;
+  --accent-3-text: #f0a6d8;
+
+  --aurora-1: color-mix(in srgb, #4a2fb0 40%, transparent);
+  --aurora-2: color-mix(in srgb, #9b7bff 16%, transparent);
+  --aurora-3: color-mix(in srgb, #f5c95b 8%, transparent);
+}
+
+/* ---- mesh: malha saturada de violeta, magenta, laranja e ciano sob vidro branco ---------- */
+:root[data-theme="mesh"] {
+  color-scheme: light;
+  --app-bg: #3a16b8;
+  --glass-tint: #ffffff;
+  --shadow-color: #140a3c;
+
+  --text-1: #14121f;
+  --text-2: #3e3a52;
+  --text-3: #4f4a66;
+
+  --accent: #5b2bff;
+  --accent-text: #4b1fd1;
+  --accent-fg: #ffffff;
+  --accent-2: #c2185b;
+  --accent-2-text: #a3134b;
+  --accent-3: #00b8d9;
+  --accent-3-text: #005b6f;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #c2185b 70%, transparent);
+  --aurora-2: color-mix(in srgb, #00b8d9 60%, transparent);
+  --aurora-3: color-mix(in srgb, #ff6a3d 55%, transparent);
+}
+
+/* ---- sakura: minimalismo japonês, rosa de cerejeira e verde-matchá ----------------------- */
+:root[data-theme="sakura"] {
+  color-scheme: light;
+  --app-bg: #fdeef2;
+  --glass-tint: #fffafb;
+  --shadow-color: #5a1f36;
+
+  --text-1: #3a2a30;
+  --text-2: #55424a;
+  --text-3: #614b56;
+
+  --accent: #b5305f;
+  --accent-text: #9a1e4e;
+  --accent-fg: #ffffff;
+  --accent-2: #f28fae;
+  --accent-2-text: #8e2e53;
+  --accent-3: #6a8f4e;
+  --accent-3-text: #3a5924;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #b91c1c;
+  --danger-text: #9d1818;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: color-mix(in srgb, #f7a8c0 30%, transparent);
+  --aurora-2: color-mix(in srgb, #f9c6d4 40%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- turbo: painel de corrida em fibra de carbono, verde-limão + vermelho ---------------- */
+:root[data-theme="turbo"] {
+  color-scheme: dark;
+  --app-bg: #0d0e11;
+  --glass-tint: #16181d;
+  --shadow-color: #000000;
+
+  --text-1: #f4f5f7;
+  --text-2: #c4c8d0;
+  --text-3: #b7bbc5;
+
+  --accent: #d7ff2f;
+  --accent-text: #d7ff2f;
+  --accent-fg: #0d0e11;
+  --accent-2: #e11d3a;
+  --accent-2-text: #ffa0a7;
+  --accent-3: #3a3f4a;
+  --accent-3-text: #c4c8d0;
+
+  --aurora-1: color-mix(in srgb, #d7ff2f 10%, transparent);
+  --aurora-2: color-mix(in srgb, #ff2d46 12%, transparent);
+  --aurora-3: transparent;
+}
+
+/* ---- suico: estilo tipográfico internacional: branco, preto e vermelho, sem cantos ------- */
+:root[data-theme="suico"] {
+  color-scheme: light;
+  --app-bg: #ffffff;
+  --glass-tint: #ffffff;
+  --shadow-color: #0a0a0a;
+
+  --text-1: #0a0a0a;
+  --text-2: #2a2a2a;
+  --text-3: #333333;
+
+  --accent: #d10500;
+  --accent-text: #aa0300;
+  --accent-fg: #ffffff;
+  --accent-2: #0a0a0a;
+  --accent-2-text: #0a0a0a;
+  --accent-3: #4d4d4d;
+  --accent-3-text: #333333;
+
+  --ok: #047857;
+  --ok-text: #035a42;
+  --warn: #a16207;
+  --warn-text: #83390d;
+  --danger: #d10500;
+  --danger-text: #a00300;
+  --info: #1d4ed8;
+  --info-text: #1944bb;
+
+  --cat-1: #4338ca;
+  --cat-2: #0b5f77;
+  --cat-3: #047857;
+  --cat-4: #8a3d0b;
+  --cat-5: #b91c1c;
+  --cat-6: #be185d;
+  --cat-7: #6d28d9;
+  --cat-8: #3f6212;
+
+  --aurora-1: transparent;
+  --aurora-2: transparent;
+  --aurora-3: transparent;
+}
+
+/* ---- lousa: quadro-negro verde e giz pastel ---------------------------------------------- */
+:root[data-theme="lousa"] {
+  color-scheme: dark;
+  --app-bg: #23402f;
+  --glass-tint: #183022;
+  --shadow-color: #0b160f;
+
+  --text-1: #f4f1e4;
+  --text-2: #e2e8d8;
+  --text-3: #d5ddcb;
+
+  --accent: #f7e27c;
+  --accent-text: #f7e27c;
+  --accent-fg: #1b3325;
+  --accent-2: #f7a6b9;
+  --accent-2-text: #ffc0ce;
+  --accent-3: #9fd8f0;
+  --accent-3-text: #a0d9f1;
+
+  --ok-text: #b8f0c8;
+  --warn-text: #f7e27c;
+  --danger-text: #ffc0ce;
+  --info-text: #a0d9f1;
+
+  --cat-1: #9ba5ff;
+  --cat-2: #22d3ee;
+  --cat-3: #34d399;
+  --cat-4: #fbbf24;
+  --cat-5: #ff8986;
+  --cat-6: #ff82c2;
+  --cat-7: #b39cff;
+  --cat-8: #a3e635;
+
+  --aurora-1: color-mix(in srgb, #ffffff 7%, transparent);
+  --aurora-2: color-mix(in srgb, #7a5230 22%, transparent);
+  --aurora-3: color-mix(in srgb, #f7e27c 5%, transparent);
+}
+
+/* ---- constellation (do OpenShark): céu escuro com partículas que seguem o cursor ---------- */
+/* A cena é um canvas (`shell/ThemeScene.tsx`) entre o fundo e a interface. Para ela aparecer, a
+   janela fica opaca no `--app-bg` e o vidro dos painéis afina, como no OpenShark. Com o fundo
+   escuro fixo, o pior caso de contraste deixa de ser o papel de parede branco: medido com o
+   vidro mais fino sobre o fundo e uma linha de luz das estrelas por trás, tudo passa 4.5:1. */
+:root[data-theme="constellation"] {
+  color-scheme: dark;
+  --app-bg: #05060d;
+  --glass-tint: #0f1124;
+  --shadow-color: #000000;
+
+  --glass-1: color-mix(in srgb, var(--glass-tint) 62%, transparent);
+  --glass-2: color-mix(in srgb, var(--glass-tint) 70%, transparent);
+
+  --text-1: #eceeff;
+  --text-2: #c3c8ec;
+  --text-3: #a4aad6;
+
+  --accent: #6d7dff;
+  --accent-text: #9aa5ff;
+  --accent-fg: #05060d;
+  --accent-2: #7c3aed;
+  --accent-2-text: #c4b5fd;
+  --accent-3: #3f4bd8;
+  --accent-3-text: #c8d0ff;
+
+  --info: #4f5bd5;
+  --info-text: #9aa5ff;
+
+  --aurora-1: color-mix(in srgb, #4650dc 28%, transparent);
+  --aurora-2: color-mix(in srgb, #963cdc 20%, transparent);
+  --aurora-3: transparent;
+}
+
+:root[data-theme="constellation"] body {
+  background: var(--app-bg);
+}
+
+/* Brilho que deriva devagar atrás das estrelas (`ThemeScene`). */
+.constellation-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 15%, rgb(70 80 220 / 0.28), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgb(150 60 220 / 0.2), transparent 45%);
+  animation: constellation-drift 18s ease-in-out infinite alternate;
+}
+
+:root[data-motion="reduced"] .constellation-glow {
+  animation: none;
+}
+
+@keyframes constellation-drift {
+  to {
+    transform: scale(1.15) translate(2%, -2%);
+  }
 }
 
 /* ---- semânticos e paleta categórica: padrão (modo escuro) -------------------------------- */

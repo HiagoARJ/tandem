@@ -39,7 +39,9 @@ export function GlassCard({
   return (
     <motion.div
       className={cn(
-        `glass-${level} rounded-lg`,
+        // `ui-card`: gancho estável e sem estilo próprio; os temas da coleção estilizam o cartão
+        // por ele (borda grossa no Neo-Brutal, volume no Argila, relevo no Relevo...).
+        `ui-card glass-${level} rounded-lg`,
         brilho && "lustre",
         interactive && "rise cursor-pointer",
         accent && "border-t-2 border-t-acc",

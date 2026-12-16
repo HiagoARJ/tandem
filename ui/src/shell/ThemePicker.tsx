@@ -2,8 +2,8 @@
  * Seletor de tema e de nível de efeitos, na barra de título.
  *
  * O que faz dele mais que um `<select>`:
- * - **prévia ao passar o mouse**: o tema é aplicado na tela inteira, sem gravar nada; sair do
- *   menu volta ao escolhido. É o `previewTheme` do motor de temas;
+ * - **prévia ao passar o mouse**: parando o ponteiro num tema, ele é aplicado na tela inteira,
+ *   sem gravar nada; sair do menu volta ao escolhido. É o `previewTheme` do motor de temas;
  * - troca instantânea e animada: os tokens são variáveis CSS, então trocar `data-theme` repinta
  *   tudo no mesmo quadro — as transições de cor dos componentes fazem o resto;
  * - diz o que está acontecendo com a janela: mostra "Mica", "Acrylic" ou "sem vidro", porque é
@@ -18,6 +18,11 @@ import { cn } from "../lib/cn";
 import { panelVariants, pop, stagger } from "../lib/motion";
 import { FX, THEMES, useTheme } from "../stores/theme";
 import { IconButton } from "../components/Button";
+
+/** Quanto o ponteiro precisa parar num tema para a prévia entrar. */
+const PAUSA_PREVIA_MS = 260;
+/** Fonte do menu, a mesma em todos os temas (a fonte padrão do Relay). */
+const FONTE_MENU = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
 /** Três bolinhas com as cores do tema (a amostra do menu). */
 function Swatch({ colors, active }: { colors: [string, string, string]; active: boolean }) {
@@ -53,8 +58,24 @@ export function ThemePicker() {
    * — sem ninguém para cancelar depois, o app ficava no tema errado.
    */
   const aberto = useRef(false);
+  /**
+   * A prévia só entra quando o ponteiro (ou o foco) PARA num tema. Aplicar a cada item
+   * atravessado fazia a janela inteira piscar entre temas ao descer pela lista — pior ainda
+   * com temas claros e escuros misturados e com os cenários animados montando e desmontando.
+   * Voltar ao escolhido (`null`) é na hora. `alvo` é o tema pendente ou já em prévia: o mesmo
+   * de novo não reinicia a espera.
+   */
+  const pendente = useRef<number | undefined>(undefined);
+  const alvo = useRef<string | null>(null);
   const previa = (id: Parameters<typeof previewTheme>[0]) => {
-    if (aberto.current) previewTheme(id);
+    if (id !== null && id === alvo.current) return;
+    window.clearTimeout(pendente.current);
+    alvo.current = id;
+    if (!aberto.current) return;
+    if (id === null) return previewTheme(null);
+    pendente.current = window.setTimeout(() => {
+      if (aberto.current) previewTheme(id);
+    }, PAUSA_PREVIA_MS);
   };
 
   /**
@@ -92,6 +113,7 @@ export function ThemePicker() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown);
       clearTimeout(t);
+      window.clearTimeout(pendente.current);
       aberto.current = false;
       previewTheme(null);
     };
@@ -118,7 +140,10 @@ export function ThemePicker() {
               role="menu"
               aria-label="Tema e efeitos"
               className="glass-4 fixed z-[80] w-72 overflow-hidden rounded-2xl p-1.5"
-              style={{ left: pos.x, top: pos.y }}
+              // Fonte FIXA: os temas trocam `--font-sans`, e a prévia mudava a largura do texto e a
+              // altura dos itens. O item sob o ponteiro passava a ser outro sem o mouse se mexer,
+              // ele aplicava outro tema, que mudava os tamanhos de novo — a janela piscava em laço.
+              style={{ left: pos.x, top: pos.y, fontFamily: FONTE_MENU }}
               variants={panelVariants}
               initial="initial"
               animate="animate"
@@ -141,37 +166,45 @@ export function ThemePicker() {
               }}
             >
               <div className="px-2 pt-1 pb-1.5 text-2xs font-semibold tracking-wide text-muted uppercase">Tema</div>
-              {THEMES.map((t, i) => {
-                const ativo = t.id === chosen;
-                return (
-                  <motion.button
-                    key={t.id}
-                    role="menuitemradio"
-                    aria-checked={ativo}
-                    type="button"
-                    initial={{ opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: stagger(i, 0.025, 0.15) }}
-                    onPointerEnter={() => previa(t.id)}
-                    onFocus={() => previa(t.id)}
-                    onClick={() => {
-                      setTheme(t.id);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors",
-                      ativo ? "bg-row-active" : "hover:bg-row-hover",
-                    )}
-                  >
-                    <Swatch colors={t.swatch} active={ativo} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-base font-medium text-fg">{t.name}</span>
-                      <span className="block text-2xs text-muted">{t.hint}</span>
-                    </span>
-                    {ativo && <Check size={14} className="shrink-0 text-accent-text" />}
-                  </motion.button>
-                );
-              })}
+              {/* 31 temas não cabem na altura da janela: só a lista rola, "Efeitos" fica à vista. */}
+              <div className="-mr-1 max-h-[min(56vh,520px)] overflow-y-auto pr-1">
+                {THEMES.map((t, i) => {
+                  const ativo = t.id === chosen;
+                  return (
+                    <motion.button
+                      key={t.id}
+                      role="menuitemradio"
+                      aria-checked={ativo}
+                      type="button"
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: stagger(i, 0.025, 0.15) }}
+                      // `pointermove`, e não `pointerenter`: só movimento DE VERDADE do mouse
+                      // pede prévia. Um item que chega embaixo do ponteiro porque a lista
+                      // mudou não dispara nada.
+                      onPointerMove={() => previa(t.id)}
+                      onFocus={() => previa(t.id)}
+                      onClick={() => {
+                        setTheme(t.id);
+                        setOpen(false);
+                      }}
+                      title={t.hint}
+                      className={cn(
+                        // Altura fixa e descrição numa linha: nenhum tema muda o tamanho do item.
+                        "flex h-[46px] w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors",
+                        ativo ? "bg-row-active" : "hover:bg-row-hover",
+                      )}
+                    >
+                      <Swatch colors={t.swatch} active={ativo} />
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block truncate text-base font-medium text-fg">{t.name}</span>
+                        <span className="block truncate text-2xs text-muted">{t.hint}</span>
+                      </span>
+                      {ativo && <Check size={14} className="shrink-0 text-accent-text" />}
+                    </motion.button>
+                  );
+                })}
+              </div>
 
               <div className="mt-1.5 border-t border-line px-2 pt-2 pb-1.5 text-2xs font-semibold tracking-wide text-muted uppercase">
                 Efeitos

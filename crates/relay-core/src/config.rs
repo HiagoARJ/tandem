@@ -145,7 +145,8 @@ impl UiPrefs {
     pub fn is_dark(&self, system_dark: bool) -> bool {
         match self.theme.as_str() {
             "tahoe" => system_dark,
-            // Os outros cinco temas são escuros. Tema desconhecido cai no padrão (aurora, escuro).
+            t if LIGHT_THEMES.contains(&t) => false,
+            // Os outros são escuros. Tema desconhecido cai no padrão (aurora, escuro).
             _ => true,
         }
     }
@@ -155,6 +156,10 @@ impl UiPrefs {
         self.effects != "off"
     }
 }
+
+/// Temas claros fixos (os `light: true` de `ui/src/stores/theme.ts`): a janela usa o Mica claro.
+pub const LIGHT_THEMES: &[&str] =
+    &["liquid", "bento", "brutal", "papel", "holo", "argila", "musgo", "gelo", "memphis", "relevo", "mesh", "sakura", "suico"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {

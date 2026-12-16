@@ -86,6 +86,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={travado}
       aria-busy={loading || undefined}
       className={cn(
+        // `ui-btn` e `ui-btn-<variante>`: ganchos estáveis e SEM estilo próprio, para os temas da
+        // coleção (themes-scenes.css) darem o jeito deles ao botão sem mexer nos demais temas.
+        `ui-btn ui-btn-${variant}`,
         "inline-flex shrink-0 cursor-pointer items-center justify-center font-medium whitespace-nowrap select-none",
         "transition-[background-color,color,filter,opacity,border-color] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none",
         VARIANTS[variant],
