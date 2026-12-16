@@ -15,8 +15,8 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, Network, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PieChart, Plus, Users, X, FileKey2 } from "lucide-react";
-import { useEffect, useRef, type CSSProperties } from "react";
+import { Bot, Network, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PieChart, Plus, Users, X, FileKey2, FileText } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { slide, stagger, tapIcon } from "../lib/motion";
 import { tabLabel, useApp } from "../stores/app";
@@ -44,12 +44,79 @@ function tabIcon(kind: TabKind) {
       return Network;
     case "env":
       return FileKey2;
+    case "file":
+      return FileText;
     default:
       return null;
   }
 }
 
-function TabButton({ tab, index }: { tab: Tab; index: number }) {
+/** Aba sendo arrastada, e se o ponteiro já saiu da faixa (soltar ali abre outra janela). */
+type Arraste = { id: number; fora: boolean } | null;
+
+/** Quanto o ponteiro pode se afastar da faixa, para cima ou para baixo, e ainda reordenar. */
+const MARGEM_FORA = 48;
+
+/**
+ * Arrastar uma aba. Começa só depois de o ponteiro andar uns pixels (o clique simples continua
+ * sendo clique):
+ * - com uma aba só, arrasta a JANELA, como antes;
+ * - na faixa, reordena: a aba vai para a posição sob o ponteiro;
+ * - fora da faixa (acima, abaixo ou fora da janela), soltar abre a aba numa janela nova.
+ *
+ * A captura do ponteiro fica na FAIXA, e não na aba: reordenar move a aba no DOM, e mover um
+ * elemento solta a captura dele. Com a captura, o ponteiro continua sendo ouvido fora da janela.
+ */
+function arrastarAba(e: React.PointerEvent<HTMLDivElement>, id: number, setArraste: (a: Arraste) => void) {
+  if (e.button !== 0 || (e.target as Element).closest("button")) return;
+  const faixa = e.currentTarget.parentElement;
+  if (!faixa) return;
+  const [x0, y0, ponteiro] = [e.clientX, e.clientY, e.pointerId];
+  let arrastando = false;
+  let fora = false;
+
+  const mover = (m: PointerEvent) => {
+    if (m.pointerId !== ponteiro) return;
+    if (!arrastando) {
+      if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) <= 6) return;
+      if (useApp.getState().tabs.length < 2) {
+        limpar();
+        void windowApi.startDragging();
+        return;
+      }
+      arrastando = true;
+      faixa.setPointerCapture(ponteiro);
+    }
+    const r = faixa.getBoundingClientRect();
+    fora = m.clientY < r.top - MARGEM_FORA || m.clientY > r.bottom + MARGEM_FORA || m.clientX < 0 || m.clientX > window.innerWidth;
+    setArraste({ id, fora });
+    if (fora) return;
+    // Posição pela ORDEM no layout (`offsetLeft`), não pelo retângulo na tela: durante a
+    // animação de troca de lugar o retângulo está deslocado, e a aba ficaria indo e voltando.
+    const x = m.clientX - r.left + faixa.scrollLeft;
+    const outras = [...faixa.querySelectorAll<HTMLElement>("[role=tab][data-tab-id]")].filter((el) => el.dataset.tabId !== String(id));
+    useApp.getState().move(id, outras.filter((el) => el.offsetLeft + el.offsetWidth / 2 < x).length);
+  };
+  const soltar = (u: PointerEvent) => {
+    if (u.pointerId !== ponteiro) return;
+    limpar();
+    if (!arrastando) return;
+    setArraste(null);
+    // A janela nova nasce com a faixa de abas sob o ponteiro.
+    if (fora) void useApp.getState().tearOut(id, u.screenX - 160, u.screenY - 20);
+  };
+  const limpar = () => {
+    window.removeEventListener("pointermove", mover);
+    window.removeEventListener("pointerup", soltar);
+    window.removeEventListener("pointercancel", soltar);
+    if (faixa.hasPointerCapture(ponteiro)) faixa.releasePointerCapture(ponteiro);
+  };
+  window.addEventListener("pointermove", mover);
+  window.addEventListener("pointerup", soltar);
+  window.addEventListener("pointercancel", soltar);
+}
+
+function TabButton({ tab, index, arraste, setArraste }: { tab: Tab; index: number; arraste: Arraste; setArraste: (a: Arraste) => void }) {
   const active = useApp((s) => s.active === tab.id);
   const busy = useApp((s) => s.busy.has(tab.id));
   const colorOf = useApp((s) => s.colorOf);
@@ -84,6 +151,9 @@ Ctrl+W fecha · Ctrl+Tab troca`}
         // Encolhe como aba de navegador (até 120 px, onde o título ainda se lê) antes de a faixa precisar rolar.
         "group relative flex h-8 max-w-[240px] min-w-[120px] flex-[0_1_auto] cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm transition-colors",
         active ? "text-fg" : "text-muted hover:bg-row-hover hover:text-fg-2",
+        // A aba arrastada se destaca; fora da faixa, fica tracejada (vai virar outra janela).
+        arraste?.id === tab.id && "z-10 bg-row-active shadow-lg",
+        arraste?.id === tab.id && arraste.fora && "opacity-60 outline-2 outline-offset-[-2px] outline-accent-text outline-dashed",
       )}
       onClick={() => setActive(tab.id)}
       onKeyDown={(e) => {
@@ -112,26 +182,8 @@ Ctrl+W fecha · Ctrl+Tab troca`}
       onAuxClick={(e) => {
         if (e.button === 1) close(tab.id);
       }}
-      // Arrastar a janela a partir de uma aba: só quando o ponteiro de fato se mexe com o botão
-      // apertado, para não roubar o clique simples.
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        const alvo = e.currentTarget;
-        const x0 = e.clientX;
-        const y0 = e.clientY;
-        const mover = (m: PointerEvent) => {
-          if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) > 6) {
-            limpar();
-            void windowApi.startDragging();
-          }
-        };
-        const limpar = () => {
-          alvo.removeEventListener("pointermove", mover as EventListener);
-          window.removeEventListener("pointerup", limpar);
-        };
-        alvo.addEventListener("pointermove", mover as EventListener);
-        window.addEventListener("pointerup", limpar);
-      }}
+      // Reordenar, levar para outra janela ou (com uma aba só) mover a janela: `arrastarAba`.
+      onPointerDown={(e) => arrastarAba(e, tab.id, setArraste)}
     >
       {/* Placa de vidro da aba ativa: um elemento só, que viaja entre as abas. */}
       {active && <motion.span layoutId="tab-active" transition={slide} className="glass-2 absolute inset-0 rounded-md" />}
@@ -179,6 +231,7 @@ export function TitleBar() {
   const toggleSidebar = useUi((s) => s.toggleSidebar);
   const scmHidden = useUi((s) => s.scmHidden);
   const toggleScm = useUi((s) => s.toggleScm);
+  const [arraste, setArraste] = useState<Arraste>(null);
 
   return (
     // `data-tauri-drag-region="deep"`: arrasta ao clicar em QUALQUER lugar da barra, menos nos
@@ -217,14 +270,29 @@ export function TitleBar() {
       <div
         role="tablist"
         aria-label="Abas abertas (←/→ trocam, Delete fecha)"
-        className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        // `relative`: é a referência do `offsetLeft` das abas, que o arraste usa para reordenar.
+        className="relative flex min-w-0 shrink items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <AnimatePresence initial={false} mode="popLayout">
           {tabs.map((t, i) => (
-            <TabButton key={t.id} tab={t} index={i} />
+            <TabButton key={t.id} tab={t} index={i} arraste={arraste} setArraste={setArraste} />
           ))}
         </AnimatePresence>
       </div>
+      {/* Aviso enquanto a aba está fora da faixa: soltar ali abre outra janela. */}
+      <AnimatePresence>
+        {arraste?.fora && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={slide}
+            className="glass-3 pointer-events-none fixed top-[calc(var(--h-titlebar)+8px)] left-1/2 z-50 -translate-x-1/2 rounded-md px-3 py-1.5 text-xs text-fg shadow-lg"
+          >
+            Solte para abrir a aba numa janela nova
+          </motion.div>
+        )}
+      </AnimatePresence>
       {/* "Nova conversa" no projeto da aba ativa (ou no mais recente). Antes este botão abria a
           página de Contas, o que ninguém esperava de um "+". Sem projeto nenhum ainda, o caminho
           é "Abrir pasta" na barra lateral, e o botão some. */}

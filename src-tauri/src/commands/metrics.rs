@@ -1450,7 +1450,8 @@ pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> anyhow::Result<()> {
         if a.action_id() != "tap" {
             return;
         }
-        if let Some(w) = h.get_webview_window("main") {
+        // A principal pode ter sido fechada com uma janela de aba solta ainda aberta.
+        if let Some(w) = h.get_webview_window("main").or_else(|| h.webview_windows().into_values().next()) {
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();

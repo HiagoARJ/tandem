@@ -68,6 +68,9 @@ const EXIT_STDERR_LINES: usize = 20;
 /// Uma conversa com processo (vivo ou que já terminou, até a aba reiniciar ou fechar).
 struct Live {
     tab_id: String,
+    /// Rótulo da janela que abriu a conversa: fechar aquela janela encerra o processo (a aba
+    /// some sem passar pelo `chat_close`).
+    window: String,
     /// Conta DONA da pasta: é na pasta de configuração dela que o histórico é gravado.
     account: String,
     /// Conta cujo PLANO esta conversa consome. Igual a `account`, a não ser que o usuário
@@ -904,6 +907,7 @@ pub struct StartInfo {
 #[allow(clippy::too_many_arguments)]
 pub async fn chat_start<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
     tab_id: String,
     account: String,
     cwd: String,
@@ -976,6 +980,7 @@ pub async fn chat_start<R: Runtime>(
     let (handle, mut rx) = engine::spawn(&cfg, &acc, opts.clone()).await?;
     let live = Arc::new(Live {
         tab_id: tab_id.clone(),
+        window: window.label().to_string(),
         account: account.clone(),
         billing: billing.clone().unwrap_or_else(|| account.clone()),
         lent,
@@ -1618,9 +1623,15 @@ pub async fn chat_agents_map<R: Runtime>(app: AppHandle<R>, path: String) -> Cmd
     blocking(move || agents::map_checked(&app, &path)).await
 }
 
-/// Encerra todos os processos (fechamento do app): fecha os stdins, espera um pouco e mata o resto.
-fn shutdown_all<R: Runtime>(app: &AppHandle<R>) {
-    let lives: Vec<Arc<Live>> = state::lock(&chats(app).live).drain().map(|(_, l)| l).collect();
+/// Encerra os processos das conversas abertas na janela `window` (a janela fechou): fecha os
+/// stdins, espera um pouco e mata o resto. Quem chama é `window::closed`.
+pub fn shutdown_window<R: Runtime>(app: &AppHandle<R>, window: &str) {
+    let chats = chats(app);
+    let lives: Vec<Arc<Live>> = {
+        let mut map = state::lock(&chats.live);
+        let ids: Vec<String> = map.iter().filter(|(_, l)| l.window == window).map(|(k, _)| k.clone()).collect();
+        ids.iter().filter_map(|k| map.remove(k)).collect()
+    };
     if lives.is_empty() {
         return;
     }
@@ -1642,17 +1653,9 @@ fn shutdown_all<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Registra o estado do chat e encerra os processos quando a janela principal fecha.
+/// Registra o estado do chat. O encerramento ao fechar uma janela fica em `window::closed`.
 pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> anyhow::Result<()> {
     app.manage(Chats::default());
-    if let Some(w) = app.get_webview_window("main") {
-        let handle = app.handle().clone();
-        w.on_window_event(move |e| {
-            if matches!(e, tauri::WindowEvent::Destroyed) {
-                shutdown_all(&handle);
-            }
-        });
-    }
     Ok(())
 }
 

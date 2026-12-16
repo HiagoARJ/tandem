@@ -25,13 +25,19 @@
 //! próprio Tauri (`startDragging`, `toggleMaximize`, `startResizeDragging`, ...), liberada em
 //! `capabilities/default.json`. Isso é de propósito — assim o encaixe nas laterais e o `Win+seta`
 //! continuam sendo os do Windows.
+//!
+//! **Várias janelas.** Arrastar uma aba para fora abre outra janela só com ela
+//! ([`window_open_tab`]). Todas recebem o mesmo vidro, e [`closed`] é o único lugar que reage ao
+//! fechamento de uma janela: encerra as conversas e os terminais DELA e, se era a última, as
+//! execuções de scripts (que são do app inteiro).
 
-use crate::error::CmdResult;
+use crate::error::{fail, CmdResult};
 use crate::state;
 use relay_core::config::UiPrefs;
 use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Material aplicado na janela, como a interface o enxerga (atributo `data-backdrop` no `<html>`).
 pub mod backdrop {
@@ -170,38 +176,99 @@ fn system_dark<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     matches!(window.theme(), Ok(tauri::Theme::Dark))
 }
 
-/// A janela principal. Erro só se alguém tiver fechado a janela (aí não há nada a fazer).
-fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
-    app.get_webview_window("main")
-}
-
-/// Aplica o vidro de acordo com as preferências salvas e guarda o resultado no estado.
-fn reapply<R: Runtime>(app: &AppHandle<R>, prefs: &UiPrefs) -> String {
-    let Some(w) = main_window(app) else { return backdrop::NONE.into() };
+/// Aplica o vidro numa janela, de acordo com as preferências.
+fn reapply_one<R: Runtime>(w: &WebviewWindow<R>, prefs: &UiPrefs) -> String {
     // Fixa o tema DA JANELA, e não só os atributos do DWM. Com a janela em "seguir o sistema",
     // o `tao` reaplica o claro/escuro do Windows a cada `WM_SETTINGCHANGE` — aviso que o Windows
     // dispara por qualquer mudança de configuração, várias vezes por dia. Num Windows claro, isso
     // devolvia o vidro claro por baixo de uma interface escura, até o usuário escolher o tema de
-    // novo. Só o `tahoe` segue o sistema; os outros temas são escuros e ficam fixos.
-    let fixo = if prefs.theme == "tahoe" { None } else { Some(tauri::Theme::Dark) };
+    // novo. Só o `tahoe` segue o sistema; os outros ficam fixos no claro ou no escuro.
+    let fixo = if prefs.theme == "tahoe" {
+        None
+    } else if relay_core::config::LIGHT_THEMES.contains(&prefs.theme.as_str()) {
+        Some(tauri::Theme::Light)
+    } else {
+        Some(tauri::Theme::Dark)
+    };
     let _ = w.set_theme(fixo);
-    let name = apply_glass(&w, prefs.is_dark(system_dark(&w)), prefs.wants_backdrop());
+    apply_glass(w, prefs.is_dark(system_dark(w)), prefs.wants_backdrop())
+}
+
+/// Aplica o vidro em todas as janelas e guarda o resultado no estado.
+fn reapply<R: Runtime>(app: &AppHandle<R>, prefs: &UiPrefs) -> String {
+    let mut name: String = backdrop::NONE.into();
+    for w in app.webview_windows().values() {
+        name = reapply_one(w, prefs);
+    }
     if let Some(st) = app.try_state::<Backdrop>() {
         *state::lock(&st.0) = name.clone();
     }
     name
 }
 
-/// Monta a resposta dos comandos a partir das preferências em memória.
-fn view<R: Runtime>(app: &AppHandle<R>, prefs: UiPrefs, backdrop: String) -> UiPrefsView {
-    let w = main_window(app);
-    UiPrefsView {
-        theme: prefs.theme,
-        effects: prefs.effects,
-        backdrop,
-        system_dark: w.as_ref().map(system_dark).unwrap_or(true),
-        maximized: w.as_ref().and_then(|w| w.is_maximized().ok()).unwrap_or(false),
+/// Monta a resposta dos comandos para a janela `w` (a que perguntou).
+fn view<R: Runtime>(w: &WebviewWindow<R>, prefs: UiPrefs, backdrop: String) -> UiPrefsView {
+    UiPrefsView { theme: prefs.theme, effects: prefs.effects, backdrop, system_dark: system_dark(w), maximized: w.is_maximized().unwrap_or(false) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Várias janelas
+// ---------------------------------------------------------------------------------------------
+
+/// Número da próxima janela extra (`relay-1`, `relay-2`...). O prefixo está nas permissões
+/// (`capabilities/default.json`).
+static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
+
+/// Uma janela fechou: encerra o que era dela. Os processos de conversa levam até 2 s para sair
+/// por bem; se ainda há outras janelas, isso corre por trás para não travá-las.
+pub fn closed<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    let ultima = !app.webview_windows().keys().any(|l| l != label);
+    super::terminal::shutdown_window(app, label);
+    if ultima {
+        super::chat::shutdown_window(app, label);
+        super::runner::shutdown_all(app);
+    } else {
+        let (app, label) = (app.clone(), label.to_string());
+        std::thread::spawn(move || super::chat::shutdown_window(&app, &label));
     }
+}
+
+/// Liga o [`closed`] ao fechamento da janela.
+fn track<R: Runtime>(w: &WebviewWindow<R>) {
+    let (app, label) = (w.app_handle().clone(), w.label().to_string());
+    w.on_window_event(move |e| {
+        if matches!(e, tauri::WindowEvent::Destroyed) {
+            closed(&app, &label);
+        }
+    });
+}
+
+/// Abre uma janela nova com a aba `tab` (o `TabKind` da interface), na posição da tela onde a
+/// aba foi solta. A aba chega à interface por um script que roda antes dela
+/// (`window.__RELAY_JANELA__`), lido pelo `stores/app.ts`.
+///
+/// `async` de propósito: criar janela num comando síncrono trava no Windows (o comando roda na
+/// thread da interface, que é a mesma que a janela nova precisa para nascer).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn window_open_tab<R: Runtime>(app: AppHandle<R>, tab: serde_json::Value, x: f64, y: f64, width: f64, height: f64) -> CmdResult<String> {
+    let label = format!("relay-{}", NEXT_WINDOW.fetch_add(1, Ordering::SeqCst));
+    let init = format!("window.__RELAY_JANELA__ = {};", serde_json::json!({ "tab": tab }));
+    let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+        .title("Relay")
+        .inner_size(width.max(820.0), height.max(520.0))
+        .min_inner_size(820.0, 520.0)
+        .position(x, y)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .disable_drag_drop_handler()
+        .initialization_script(&init)
+        .build()
+        .map_err(|e| fail(format!("não consegui abrir a janela nova: {e}")))?;
+    track(&w);
+    reapply_one(&w, &state::config(&app).ui);
+    let _ = w.set_focus();
+    Ok(label)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -213,10 +280,10 @@ fn view<R: Runtime>(app: &AppHandle<R>, prefs: UiPrefs, backdrop: String) -> UiP
 /// A interface chama isso no arranque. Ela já pintou o primeiro quadro com o que estava no
 /// `localStorage`; esta resposta é a fonte da verdade e corrige a tela se divergir.
 #[tauri::command(rename_all = "snake_case")]
-pub fn get_ui_prefs<R: Runtime>(app: AppHandle<R>) -> CmdResult<UiPrefsView> {
+pub fn get_ui_prefs<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) -> CmdResult<UiPrefsView> {
     let prefs = state::config(&app).ui;
     let current = app.try_state::<Backdrop>().map(|s| state::lock(&s.0).clone()).unwrap_or_else(|| backdrop::NONE.into());
-    Ok(view(&app, prefs, current))
+    Ok(view(&window, prefs, current))
 }
 
 /// Grava tema e/ou nível de efeitos no `config.toml` e reaplica o vidro da janela.
@@ -225,7 +292,12 @@ pub fn get_ui_prefs<R: Runtime>(app: AppHandle<R>) -> CmdResult<UiPrefsView> {
 /// de propósito: esse evento faz a interface recarregar contas e conversas, e trocar de tema não
 /// mexe em nada disso.
 #[tauri::command(rename_all = "snake_case")]
-pub fn set_ui_prefs<R: Runtime>(app: AppHandle<R>, theme: Option<String>, effects: Option<String>) -> CmdResult<UiPrefsView> {
+pub fn set_ui_prefs<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    theme: Option<String>,
+    effects: Option<String>,
+) -> CmdResult<UiPrefsView> {
     let prefs = {
         let st = app.state::<Mutex<relay_core::config::Config>>();
         let mut guard = state::lock(&st);
@@ -245,7 +317,7 @@ pub fn set_ui_prefs<R: Runtime>(app: AppHandle<R>, theme: Option<String>, effect
         next.ui
     };
     let name = reapply(&app, &prefs);
-    Ok(view(&app, prefs, name))
+    Ok(view(&window, prefs, name))
 }
 
 /// Reaplica o vidro sem mexer nas preferências.
@@ -253,10 +325,10 @@ pub fn set_ui_prefs<R: Runtime>(app: AppHandle<R>, theme: Option<String>, effect
 /// Serve para o tema `tahoe`, que segue o claro/escuro do Windows: quando o sistema muda, a
 /// interface detecta pelo `prefers-color-scheme` e chama isso para o Mica trocar de variante.
 #[tauri::command(rename_all = "snake_case")]
-pub fn refresh_window_glass<R: Runtime>(app: AppHandle<R>) -> CmdResult<UiPrefsView> {
+pub fn refresh_window_glass<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) -> CmdResult<UiPrefsView> {
     let prefs = state::config(&app).ui;
     let name = reapply(&app, &prefs);
-    Ok(view(&app, prefs, name))
+    Ok(view(&window, prefs, name))
 }
 
 /// Aplica o vidro no arranque, antes de a interface carregar.
@@ -268,7 +340,10 @@ pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> anyhow::Result<()> {
     let handle = app.handle().clone();
     let prefs = state::config(&handle).ui;
     reapply(&handle, &prefs);
+    if let Some(w) = app.get_webview_window("main") {
+        track(&w);
+    }
     Ok(())
 }
 
-command_group!(get_ui_prefs, set_ui_prefs, refresh_window_glass);
+command_group!(get_ui_prefs, set_ui_prefs, refresh_window_glass, window_open_tab);

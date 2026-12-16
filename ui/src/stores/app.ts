@@ -10,7 +10,7 @@
 
 import { create } from "zustand";
 import { toast } from "sonner";
-import { api, errMsg } from "../lib/tauri";
+import { api, errMsg, windowApi } from "../lib/tauri";
 import { sameTab, type AccountTree, type AccountView, type ConfigView, type Tab, type TabKind } from "../lib/types";
 
 /** Mostra um erro de comando com um prefixo de contexto. */
@@ -43,6 +43,14 @@ interface AppState {
   /** Abre (ou foca, se já aberta) uma aba. Devolve o id. */
   open: (kind: TabKind) => number;
   close: (id: number) => void;
+  /** Muda a aba `id` de lugar na faixa (arrastar). `to` é a posição final. */
+  move: (id: number, to: number) => void;
+  /**
+   * Leva a aba `id` para uma janela nova, aberta em `x`/`y` da tela (aba solta fora da faixa).
+   * A conversa fecha aqui e reabre lá retomando a mesma sessão; por isso uma conversa que está
+   * respondendo não sai (fechá-la cortaria a resposta).
+   */
+  tearOut: (id: number, x: number, y: number) => Promise<void>;
   setActive: (id: number) => void;
   /** Troca o conteúdo de uma aba (ex.: o chat ganhou `session` depois da 1ª mensagem). */
   retitle: (id: number, kind: TabKind) => void;
@@ -75,9 +83,28 @@ interface AppState {
 
 const CHAVE_ABAS = "relay.tabs.v1";
 
+/**
+ * Janela aberta ao arrastar uma aba para fora (`window_open_tab` no backend): o script de
+ * inicialização dela deixa aqui a aba com que ela nasce.
+ */
+const janelaExtra = (window as { __RELAY_JANELA__?: { tab: TabKind } }).__RELAY_JANELA__ ?? null;
+/** Esta é uma janela extra (e não a principal)? */
+export const ehJanelaExtra = janelaExtra != null;
+
+/**
+ * Onde as abas ficam lembradas. A principal usa o `localStorage` (vale para a próxima abertura
+ * do app). Uma janela extra usa o `sessionStorage`, que é só dela: assim ela não sobrescreve as
+ * abas da principal, e um F5 nela volta com as abas DELA.
+ */
+function armazem(): Storage {
+  return ehJanelaExtra ? sessionStorage : localStorage;
+}
+
 function abasSalvas(): { tabs: Tab[]; active: number | null } {
   try {
-    const v = JSON.parse(localStorage.getItem(CHAVE_ABAS) ?? "null") as { kinds?: TabKind[]; active?: number } | null;
+    const salvo = armazem().getItem(CHAVE_ABAS);
+    if (!salvo && janelaExtra) return { tabs: [{ id: 1, kind: janelaExtra.tab }], active: 1 };
+    const v = JSON.parse(salvo ?? "null") as { kinds?: TabKind[]; active?: number } | null;
     const kinds = Array.isArray(v?.kinds) ? v.kinds.filter((k) => k && typeof k.kind === "string") : [];
     const tabs = kinds.map((kind, i) => ({ id: i + 1, kind }));
     const active = typeof v?.active === "number" && tabs[v.active] ? tabs[v.active]!.id : (tabs[tabs.length - 1]?.id ?? null);
@@ -91,7 +118,7 @@ function guardarAbas(tabs: Tab[], active: number | null): void {
   try {
     const lembraveis = tabs.filter((t) => t.kind.kind !== "chat" || !!t.kind.target.session);
     const i = lembraveis.findIndex((t) => t.id === active);
-    localStorage.setItem(CHAVE_ABAS, JSON.stringify({ kinds: lembraveis.map((t) => t.kind), active: i }));
+    armazem().setItem(CHAVE_ABAS, JSON.stringify({ kinds: lembraveis.map((t) => t.kind), active: i }));
   } catch {
     /* sem armazenamento: só não lembra */
   }
@@ -157,6 +184,32 @@ export const useApp = create<AppState>((set, get) => ({
     const b = new Set(busy);
     b.delete(id);
     set({ tabs: restantes, busy: b, active: active === id ? (proximo ? proximo.id : null) : active });
+  },
+
+  move: (id, to) =>
+    set((s) => {
+      const i = s.tabs.findIndex((t) => t.id === id);
+      const destino = Math.max(0, Math.min(to, s.tabs.length - 1));
+      if (i < 0 || i === destino) return s;
+      const tabs = s.tabs.slice();
+      const [aba] = tabs.splice(i, 1);
+      tabs.splice(destino, 0, aba!);
+      return { tabs };
+    }),
+
+  tearOut: async (id, x, y) => {
+    const aba = get().tabs.find((t) => t.id === id);
+    if (!aba) return;
+    if (get().busy.has(id)) {
+      toast.error("Esta conversa está respondendo", { description: "Espere a resposta terminar para levá-la para outra janela." });
+      return;
+    }
+    try {
+      await api.openTabWindow(aba.kind, x, y, window.innerWidth, window.innerHeight);
+      get().close(id);
+    } catch (e) {
+      fail("Abrir em outra janela", e);
+    }
   },
 
   setActive: (id) => set({ active: id }),
@@ -227,6 +280,8 @@ export const useApp = create<AppState>((set, get) => ({
 // Grava a cada mudança de abas ou de aba ativa (só nessas: o resto do estado muda muito mais).
 useApp.subscribe((s, antes) => {
   if (s.tabs !== antes.tabs || s.active !== antes.active) guardarAbas(s.tabs, s.active);
+  // Janela extra sem abas não tem razão de existir (como a janela de um navegador).
+  if (ehJanelaExtra && antes.tabs.length > 0 && s.tabs.length === 0) void windowApi.close();
 });
 
 /** Título e cor de uma aba. Cor `null` = aba que não é de conversa. */
@@ -255,5 +310,7 @@ export function tabLabel(kind: TabKind, colorOf: (id: string) => string): { titl
       const repo = kind.repo.split(/[\\/]/).filter(Boolean).pop() ?? kind.repo;
       return { title: `${kind.path.split("/").pop()} · ${repo}`, color: null };
     }
+    case "file":
+      return { title: kind.name, color: null };
   }
 }

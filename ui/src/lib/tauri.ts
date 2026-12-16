@@ -23,6 +23,7 @@ import type {
   CopyPlanView,
   PickedFolder,
   SubagentInfo,
+  TabKind,
   Transcript,
   UiPrefsView,
 } from "./types";
@@ -125,6 +126,9 @@ export const api = {
   /** CSS do realce de código (vem do `syntect`). O chat injeta num `<style>`. */
   syntaxCss: () => invoke<string>("syntax_css"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  /** Abre uma janela nova só com a aba `tab`, em `x`/`y` da tela (aba arrastada para fora). */
+  openTabWindow: (tab: TabKind, x: number, y: number, width: number, height: number) =>
+    invoke<string>("window_open_tab", { tab, x, y, width, height }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
 
   // ---- abrir pasta ----
