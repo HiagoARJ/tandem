@@ -30,6 +30,10 @@ tauri-plugin-dialog = "2"
 # Chat: busca de arquivos para @-menções respeitando .gitignore, e diff das edições.
 ignore = "0.4"
 similar = "2"
+# Terminal integrado: pseudoterminal (ConPTY no Windows) para o shell achar que está num console.
+portable-pty = "0.9"
+# Visualizador de arquivos: planilhas (xlsx, xls, ods) lidas no Rust.
+calamine = "0.40.0"
 
 # Vidro real da janela no Windows 11 (Mica/Acrylic) e cantos arredondados via DWM.
 # Só entram no Windows: em outros sistemas o app compila sem o efeito.

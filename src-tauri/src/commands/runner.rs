@@ -325,7 +325,7 @@ fn start<R: Runtime>(app: &AppHandle<R>, cwd: &Path, script: &str, manager: &str
 }
 
 /// Mata o processo e os filhos dele.
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -353,7 +353,7 @@ fn stop(run: &Run) {
     kill_tree(run.pid);
 }
 
-/// Para todas as execuções (a janela fechou).
+/// Para todas as execuções (a última janela fechou).
 pub fn shutdown_all<R: Runtime>(app: &AppHandle<R>) {
     let Some(runs) = app.try_state::<Runs>() else { return };
     let all: Vec<Arc<Run>> = lock(&runs.map).values().cloned().collect();
@@ -413,16 +413,10 @@ pub async fn run_list<R: Runtime>(app: AppHandle<R>) -> CmdResult<Vec<RunView>> 
     Ok(out)
 }
 
+/// As execuções são do app, não de uma janela: todas as janelas as veem, e elas só param quando
+/// a ÚLTIMA janela fecha (`window::closed`).
 pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> anyhow::Result<()> {
     app.manage(Runs::default());
-    if let Some(w) = app.get_webview_window("main") {
-        let handle = app.handle().clone();
-        w.on_window_event(move |e| {
-            if matches!(e, tauri::WindowEvent::Destroyed) {
-                shutdown_all(&handle);
-            }
-        });
-    }
     Ok(())
 }
 

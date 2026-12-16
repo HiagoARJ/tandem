@@ -14,7 +14,7 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, Check, ChevronDown, ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Square, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, ClipboardList, ImagePlus, ListPlus, Loader2, Send, Shield, ShieldAlert, ShieldCheck, Smartphone, Square, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
@@ -26,6 +26,7 @@ import { Tooltip } from "../components/Tooltip";
 import { chatApi } from "./api";
 import { useChat, useChatStore } from "./context";
 import { Thumb, type ChatImage } from "./ImageViewer";
+import { useTerminal } from "../terminal/store";
 import { modeCycle, modeLabel, type ImageAtt } from "./types";
 
 /** Tamanho máximo de imagem aceito pela API (o base64 já conta). */
@@ -172,6 +173,44 @@ function BarPicker({
 /* =============================================================================================
    Composer
    ============================================================================================= */
+
+/**
+ * Controle remoto do Claude: continua ESTA conversa pelo claude.ai ou pelo app do celular.
+ *
+ * O Remote Control só existe no Claude Code interativo, então a conversa passa para um terminal
+ * (painel de baixo) rodando `claude --resume <sessão> --remote-control`, onde aparece o link. O
+ * processo do chat desta aba fecha antes, para não haver dois escrevendo na mesma sessão; ao
+ * voltar a mandar mensagem por aqui, ele retoma a sessão de onde o remoto parou.
+ */
+function ControleRemoto() {
+  const store = useChatStore();
+  const sessionId = useChat((s) => s.sessionId);
+  const busy = useChat((s) => s.busy);
+
+  const ligar = async () => {
+    const st = store.getState();
+    if (!st.sessionId) return;
+    if (st.busy) {
+      toast.error("Esta conversa está respondendo", { description: "Espere a resposta terminar para passá-la ao controle remoto." });
+      return;
+    }
+    if (
+      !window.confirm(
+        "O controle remoto abre esta conversa no Claude Code, num terminal aqui embaixo, ligado ao claude.ai e ao app do celular. O link aparece no terminal.\n\nEnquanto ele estiver aberto, continue pelo remoto ou pelo terminal: mandar mensagem por esta aba volta a conversa para cá.\n\nContinuar?",
+      )
+    )
+      return;
+    await st.release().catch(() => undefined);
+    await useTerminal.getState().openRemote({ account: st.account, cwd: st.project, sessionId: st.sessionId, name: st.title });
+  };
+
+  const motivo = !sessionId ? "Mande a primeira mensagem: o controle remoto continua uma conversa que já existe" : busy ? "Disponível quando a resposta terminar" : null;
+  return (
+    <Tooltip content={motivo ?? "Controle remoto: continuar esta conversa pelo claude.ai ou pelo celular"} className="inline-flex shrink-0">
+      <IconButton icon={Smartphone} label="Controle remoto" tone="outline" size={32} disabled={!!motivo} onClick={() => void ligar()} />
+    </Tooltip>
+  );
+}
 
 export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
   const store = useChatStore();
@@ -562,7 +601,8 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
       {/* Caixa */}
       <div
         className={cn(
-          "gborder relative flex flex-col rounded-xl border bg-surface-2 shadow-e2 transition-colors",
+          // `ui-card ui-composer`: ganchos dos temas da coleção (sem estilo próprio).
+          "ui-card ui-composer gborder relative flex flex-col rounded-xl border bg-surface-2 shadow-e2 transition-colors",
           arrastando ? "border-acc" : "border-line-strong",
         )}
         style={arrastando ? ({ boxShadow: "0 0 0 3px var(--acc-soft)" } as CSSProperties) : undefined}
@@ -692,6 +732,7 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
             <Tooltip content="Anexar imagem (também dá para colar ou arrastar)" className="inline-flex shrink-0">
               <IconButton icon={ImagePlus} label="Anexar imagem" tone="outline" size={32} onClick={() => arquivo.current?.click()} />
             </Tooltip>
+            <ControleRemoto />
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
           <AnimatePresence initial={false}>

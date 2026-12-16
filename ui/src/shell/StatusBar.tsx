@@ -20,8 +20,9 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { CircleX, Loader2, Play, TriangleAlert, UserRoundX } from "lucide-react";
+import { CircleX, Loader2, Play, SquareTerminal, TriangleAlert, UserRoundX } from "lucide-react";
 import { useGit } from "../git/store";
+import { useTerminal } from "../terminal/store";
 import type { CSSProperties } from "react";
 import { cn } from "../lib/cn";
 import { textSwap } from "../lib/motion";
@@ -104,6 +105,8 @@ export function StatusBar() {
   const dockOpen = useGit((s) => s.dockOpen);
   const setDockOpen = useGit((s) => s.setDockOpen);
   const rodando = runs.filter((r) => r.running);
+  const terminais = useTerminal((s) => s.terms.length);
+  const vendoTerminal = useGit((s) => s.dockOpen && s.dockView === "term");
 
   return (
     <footer
@@ -134,12 +137,32 @@ export function StatusBar() {
       {/* Scripts do package.json rodando (painel de git). Clique abre a saída. */}
       {rodando.length > 0 && (
         <Tooltip content={rodando.map((r) => `${r.package} · ${r.command}`).join("\n") + "\nClique para ver a saída (Ctrl+J)"}>
-          <button type="button" onClick={() => setDockOpen(!dockOpen)} className="flex cursor-pointer items-center gap-1.5 rounded-xs px-1 py-0.5 text-ok-text hover:bg-row-hover">
+          <button
+            type="button"
+            onClick={() => (dockOpen && !vendoTerminal ? setDockOpen(false) : useGit.setState({ dockOpen: true, dockView: "run" }))}
+            className="flex cursor-pointer items-center gap-1.5 rounded-xs px-1 py-0.5 text-ok-text hover:bg-row-hover">
             <Play size={11} fill="currentColor" />
             {rodando.length === 1 ? `${rodando[0]!.script} rodando` : `${rodando.length} scripts rodando`}
           </button>
         </Tooltip>
       )}
+
+      {/* Terminal integrado (painel de baixo). Sem nenhum aberto, abre um. */}
+      <Tooltip content={terminais ? "Mostrar ou recolher o terminal (Ctrl+J)" : "Abrir um terminal (Ctrl+J)"}>
+        <button
+          type="button"
+          onClick={() => {
+            const t = useTerminal.getState();
+            if (t.terms.length === 0) void t.open();
+            else if (vendoTerminal) setDockOpen(false);
+            else t.setActive(t.active ?? t.terms[t.terms.length - 1]!.id);
+          }}
+          className={cn("flex cursor-pointer items-center gap-1.5 rounded-xs px-1 py-0.5 hover:bg-row-hover hover:text-fg", vendoTerminal ? "text-fg" : "text-muted")}
+        >
+          <SquareTerminal size={12} />
+          Terminal{terminais > 1 && <span className="tabular text-muted">{terminais}</span>}
+        </button>
+      </Tooltip>
 
       <span className="min-w-0 flex-1" />
 
