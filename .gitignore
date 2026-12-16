@@ -8,6 +8,7 @@ node_modules/
 *.tsbuildinfo
 
 # Local
+.claude/settings.local.json
 .DS_Store
 Thumbs.db
 *.duo-tmp

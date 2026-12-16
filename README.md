@@ -13,6 +13,21 @@ por cima. Por isso o comportamento é o mesmo do CLI e as conversas continuam ap
 | App | `src-tauri` | Tauri 2: comandos, watcher, render de markdown/diff |
 | Interface | `ui` | React 19 + Vite + TypeScript + Tailwind 4 + Framer Motion + lucide-react (pnpm) |
 
+O que o app tem além do chat:
+
+- **Contas e consumo**: uma conta por pasta de configuração, regras pasta → conta, limites de 5 h
+  e semanais por conta, teto de consumo que para as conversas, e plano emprestado entre contas.
+- **Controle de código**: painel de git com vários repositórios, grupos organizados por arrastar,
+  grafo, worktrees, editor de `.env` e execução dos scripts do `package.json`.
+- **Terminal integrado**: PowerShell, cmd, Git Bash ou WSL num pseudoterminal, no painel de baixo.
+- **Controle remoto**: abre a conversa no Claude Code interativo com `--remote-control`, para
+  continuar pelo claude.ai ou pelo celular.
+- **Abas e janelas**: abas reordenáveis por arrastar; soltar uma aba fora da faixa abre outra janela.
+- **Arquivos da sessão**: lista as pastas onde o Claude Code deixa o que gera (scratchpad, imagens,
+  saídas em segundo plano) e abre cada arquivo num visualizador próprio: markdown, HTML, docx,
+  planilhas, SQLite, imagens, CSV e código. O visualizador só lê e nunca executa.
+- **Temas**: 32 temas, vários com cenário animado, e três níveis de efeitos.
+
 A configuração do app fica em `%APPDATA%\Tandem\config.toml` (contas, regras pasta → conta,
 overrides e o caminho do `claude.exe`). A variável `TANDEM_HOME` troca essa pasta, o que é
 útil para testar sem mexer na configuração real.
