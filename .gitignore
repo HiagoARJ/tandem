@@ -5,7 +5,6 @@
 # Frontend
 node_modules/
 /ui/dist/
-/ui-leptos/dist/
 *.tsbuildinfo
 
 # Local

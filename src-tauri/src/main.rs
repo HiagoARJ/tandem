@@ -1,4 +1,4 @@
-//! Relay (app gráfico): Tauri 2 + UI Leptos (`ui/`). O backend usa o `relay-core`.
+//! Relay (app gráfico): Tauri 2 + interface React (`ui/`). O backend usa o `relay-core`.
 //!
 //! - Estado gerenciado: `Mutex<Config>` e `Mutex<Store>` (ver `state.rs`), mais o que cada
 //!   módulo de comandos registrar no próprio `setup`.

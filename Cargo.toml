@@ -2,9 +2,7 @@
 resolver = "2"
 members = ["crates/relay-core", "crates/relay-cli", "src-tauri"]
 # `ui` é a interface React (Vite + pnpm), não é crate Rust.
-# `ui-leptos` é a interface antiga (Leptos/WASM), mantida fora do build só como referência
-# durante o port para React. Tem workspace próprio, então fica de fora deste aqui.
-exclude = ["ui", "ui-leptos"]
+exclude = ["ui"]
 
 [workspace.package]
 version = "0.1.0"

@@ -12,7 +12,6 @@ por cima. Por isso o comportamento é o mesmo do CLI e as conversas continuam ap
 | CLI | `crates/relay-cli` | binário `relay` (`accounts`, `migrate`, `limits`, `usage`, ...) |
 | App | `src-tauri` | Tauri 2: comandos, watcher, render de markdown/diff |
 | Interface | `ui` | React 19 + Vite + TypeScript + Tailwind 4 + Framer Motion + lucide-react (pnpm) |
-| Interface antiga | `ui-leptos` | Leptos 0.7, **fora do build**: fica só como referência durante o port do chat e do painel |
 
 A configuração do app fica em `%APPDATA%\Relay\config.toml` (contas, regras pasta → conta,
 overrides e o caminho do `claude.exe`). A variável `RELAY_HOME` troca essa pasta, o que é
@@ -199,7 +198,7 @@ cargo tauri icon src-tauri/icons/app-icon.svg
 ## Primeira execução
 
 Quando o `claude.exe` não é encontrado, `get_config` devolve `claude_exe_error` e a UI mostra uma
-faixa vermelha no topo (`ui/src/setup.rs`) com três caminhos:
+faixa vermelha no topo (`ui/src/shell/SetupBanner.tsx`) com três caminhos:
 
 1. **Procurar claude.exe…** abre o seletor nativo (plugin `tauri-plugin-dialog`);
 2. **colar o caminho** no campo e confirmar com *Usar* ou `Enter`;

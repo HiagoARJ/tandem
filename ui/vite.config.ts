@@ -16,7 +16,7 @@ export default defineConfig({
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     // Sem isso o Vite recarrega a página a cada `cargo build` (o target/ muda muito).
-    watch: { ignored: ["**/src-tauri/**", "**/crates/**", "**/target/**", "**/ui-leptos/**"] },
+    watch: { ignored: ["**/src-tauri/**", "**/crates/**", "**/target/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
