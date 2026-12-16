@@ -21,7 +21,7 @@ import { IconButton } from "../components/Button";
 
 /** Quanto o ponteiro precisa parar num tema para a prévia entrar. */
 const PAUSA_PREVIA_MS = 260;
-/** Fonte do menu, a mesma em todos os temas (a fonte padrão do Relay). */
+/** Fonte do menu, a mesma em todos os temas (a fonte padrão do Tandem). */
 const FONTE_MENU = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
 /** Três bolinhas com as cores do tema (a amostra do menu). */

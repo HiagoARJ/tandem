@@ -241,7 +241,7 @@ export function IndexPanel() {
               {fmt.int(status.last_events)} <span className="text-xs font-normal text-muted">em {fmt.dec(status.last_duration_ms / 1000, 1)}s</span>
             </strong>
           </span>
-          <Tooltip content="Versão do esquema do índice. Quando o Relay sobe esta versão, a reindexação completa acontece automaticamente na próxima abertura.">
+          <Tooltip content="Versão do esquema do índice. Quando o Tandem sobe esta versão, a reindexação completa acontece automaticamente na próxima abertura.">
             <span className="flex cursor-help flex-col">
               <span className="text-xs text-muted">Versão do índice</span>
               <strong className="tabular font-semibold">v{fmt.int(status.index_version)}</strong>

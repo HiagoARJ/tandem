@@ -1,10 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões das janelas (a principal e as que nascem quando se arrasta uma aba para fora, `relay-N`): núcleo do Tauri (eventos, janela), notificações e diálogos de arquivo/pasta. A janela é sem moldura (decorations: false), então a interface precisa das permissões de arrastar, minimizar, maximizar, fechar e redimensionar — é a barra de título própria que faz isso. Os comandos do app são liberados por padrão.",
+  "description": "Permissões das janelas (a principal e as que nascem quando se arrasta uma aba para fora, `tandem-N`): núcleo do Tauri (eventos, janela), notificações e diálogos de arquivo/pasta. A janela é sem moldura (decorations: false), então a interface precisa das permissões de arrastar, minimizar, maximizar, fechar e redimensionar — é a barra de título própria que faz isso. Os comandos do app são liberados por padrão.",
   "windows": [
     "main",
-    "relay-*"
+    "tandem-*"
   ],
   "permissions": [
     "core:default",

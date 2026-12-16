@@ -3,12 +3,12 @@
 //!
 //! Dois níveis:
 //! 1. parsing: toda linha de saída vira `Incoming` e `EngineEvent` (e serializa para a UI);
-//! 2. replay: o binário `relay-fake-claude` reproduz a fixture como se fosse o CLI e confere,
+//! 2. replay: o binário `tandem-fake-claude` reproduz a fixture como se fosse o CLI e confere,
 //!    linha a linha, que o motor escreveu no stdin exatamente o que foi gravado
 //!    (initialize, mensagens, respostas de permissão, interrupt, set_model...).
 
-use relay_core::engine::protocol::{self, Incoming};
-use relay_core::engine::{self, EngineEvent, EngineHandle, InitializeResponse, PermissionDecision, PermissionMode, SpawnOptions};
+use tandem_core::engine::protocol::{self, Incoming};
+use tandem_core::engine::{self, EngineEvent, EngineHandle, InitializeResponse, PermissionDecision, PermissionMode, SpawnOptions};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -206,7 +206,7 @@ async fn start_fake(name: &str, dir: &Path) -> (EngineHandle, UnboundedReceiver<
         env: vec![("DUO_FAKE_FIXTURE".into(), fixture(name).to_string_lossy().into_owned())],
         ..Default::default()
     };
-    engine::spawn_program(Path::new(env!("CARGO_BIN_EXE_relay-fake-claude")), None, opts).await.expect("spawn fake")
+    engine::spawn_program(Path::new(env!("CARGO_BIN_EXE_tandem-fake-claude")), None, opts).await.expect("spawn fake")
 }
 
 async fn until(rx: &mut UnboundedReceiver<EngineEvent>, mut stop: impl FnMut(&EngineEvent) -> bool) -> Vec<EngineEvent> {
@@ -376,7 +376,7 @@ async fn spawn_fails_cleanly() {
         env: vec![("DUO_FAKE_FIXTURE".into(), dir.path().join("nada.jsonl").to_string_lossy().into_owned())],
         ..Default::default()
     };
-    let err = engine::spawn_program(Path::new(env!("CARGO_BIN_EXE_relay-fake-claude")), None, opts).await.unwrap_err();
+    let err = engine::spawn_program(Path::new(env!("CARGO_BIN_EXE_tandem-fake-claude")), None, opts).await.unwrap_err();
     assert!(format!("{err:#}").contains("initialize"), "{err:#}");
     let bad_cwd = SpawnOptions { cwd: dir.path().join("nao-existe"), ..Default::default() };
     assert!(engine::spawn_program(Path::new("claude"), None, bad_cwd).await.is_err());

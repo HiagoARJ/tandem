@@ -1,5 +1,5 @@
 /**
- * Receitas de movimento do Relay — o lado JS dos tokens de `styles.css`.
+ * Receitas de movimento do Tandem — o lado JS dos tokens de `styles.css`.
  *
  * Regra geral: **mola para interação, curva para transição de conteúdo.**
  * - Mola (`type: "spring"`) no que o usuário empurra: aba que troca, painel que abre, botão,

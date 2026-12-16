@@ -4,7 +4,7 @@
  * resultados de ferramentas) e a memória do projeto (backend: `commands/context.rs`).
  *
  * Abre ao passar o mouse (e no clique, para o teclado), e relê o disco a cada abertura: o Claude
- * cria arquivos ali durante a conversa. Clicar num arquivo abre o visualizador do Relay numa aba
+ * cria arquivos ali durante a conversa. Clicar num arquivo abre o visualizador do Tandem numa aba
  * (`viewer/FilePage.tsx`); o ícone ao lado mostra o arquivo no Explorer. Abrir no programa padrão
  * nunca executa script: `.py`, `.ps1` e afins só aparecem selecionados no Explorer.
  */
@@ -107,7 +107,7 @@ function Pasta({ dir }: { dir: ContextDir }) {
             <li key={f.path} className="group flex items-center gap-1 pr-2 pl-6 hover:bg-row-hover">
               <button
                 type="button"
-                // Abre no visualizador do Relay (aba): ler é seguro até para script, que ali é
+                // Abre no visualizador do Tandem (aba): ler é seguro até para script, que ali é
                 // só texto com realce. Abrir no programa padrão fica no Explorer, ao lado.
                 onClick={() => useApp.getState().open({ kind: "file", path: f.path, name: f.name })}
                 title={`${f.path}\nClique para ver numa aba`}

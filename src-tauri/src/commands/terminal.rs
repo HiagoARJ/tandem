@@ -367,7 +367,7 @@ pub async fn term_open<R: Runtime>(
 /// pelo claude.ai ou pelo app do celular aparece no próprio terminal.
 ///
 /// Por que um terminal: o Remote Control só existe na sessão interativa — no modo `-p` em que o
-/// Relay roda o chat, não há comando nem evento dele. Roda com a pasta de configuração da conta
+/// Tandem roda o chat, não há comando nem evento dele. Roda com a pasta de configuração da conta
 /// DONA (o login claude.ai dela); token emprestado (`CLAUDE_CODE_OAUTH_TOKEN`) não abre sessão
 /// remota, então é removido. Quem chama fecha antes o processo do chat da aba.
 #[tauri::command(rename_all = "snake_case")]
@@ -393,7 +393,7 @@ pub async fn term_open_remote<R: Runtime>(
         }
         let cfg = crate::state::config(&app);
         let acc = cfg.account(&account).with_context(|| format!("conta '{account}' não existe"))?;
-        let exe = relay_core::accounts::claude_exe(&cfg)?;
+        let exe = tandem_core::accounts::claude_exe(&cfg)?;
         let mut cmd = CommandBuilder::new(&exe);
         match acc.env() {
             Some((k, v)) => cmd.env(k, v),
@@ -402,7 +402,7 @@ pub async fn term_open_remote<R: Runtime>(
         cmd.env_remove("CLAUDE_CODE_OAUTH_TOKEN");
         // Nome da sessão no claude.ai: o título da conversa, sem quebra de linha.
         let nome: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
-        let args = vec!["--resume".to_string(), session_id, "--remote-control".to_string(), if nome.is_empty() { "Relay".into() } else { nome }];
+        let args = vec!["--resume".to_string(), session_id, "--remote-control".to_string(), if nome.is_empty() { "Tandem".into() } else { nome }];
         spawn(&app, &label, "remote", "Controle remoto", cmd, &args, &dir, cols, rows)
     })
     .await
@@ -493,7 +493,7 @@ mod tests {
     fn cmd_echoes_through_the_pty() {
         let pair = native_pty_system().openpty(size(80, 24)).unwrap();
         let mut cmd = CommandBuilder::new("cmd.exe");
-        cmd.args(["/D", "/Q", "/K", "echo pronto-relay"]);
+        cmd.args(["/D", "/Q", "/K", "echo pronto-tandem"]);
         let mut child = pair.slave.spawn_command(cmd).unwrap();
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().unwrap();
@@ -522,7 +522,7 @@ mod tests {
         assert!(esperar(&mut tudo, "\x1b[6n"), "saída: {tudo:?}");
         writer.write_all(b"\x1b[1;1R").unwrap();
         writer.flush().unwrap();
-        assert!(esperar(&mut tudo, "pronto-relay"), "saída: {tudo:?}");
+        assert!(esperar(&mut tudo, "pronto-tandem"), "saída: {tudo:?}");
         // O eco do que foi digitado também volta; o resultado da conta, só se o shell rodou.
         writer.write_all(b"set /a 6*7\r\n").unwrap();
         writer.flush().unwrap();

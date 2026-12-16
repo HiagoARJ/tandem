@@ -26,7 +26,7 @@
 //! `metrics_set_thresholds`, `metrics_reindex`, `metrics_status`, `metrics_test_notification`.
 //!
 //! ## Simulação (testes manuais)
-//! `RELAY_SIMULATE=<arquivo.jsonl>`: cada linha `{"delay_ms": 3000, "event": "rate-limit",
+//! `TANDEM_SIMULATE=<arquivo.jsonl>`: cada linha `{"delay_ms": 3000, "event": "rate-limit",
 //! "payload": {...}}` é emitida como evento global depois do atraso (acumulado). Serve para
 //! testar alertas e notificações sem abrir conversas reais com o Claude.
 
@@ -35,15 +35,6 @@ use crate::state::{self, blocking, lock};
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Local, SecondsFormat, TimeZone, Utc};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use relay_core::config::{Account, Config};
-use relay_core::metrics::aggregate::{self, Bucket, Filter, Granularity, Report, Sum};
-use relay_core::metrics::attribution::{Identities, Via};
-use relay_core::metrics::indexer::{self, parse_ts};
-use relay_core::metrics::limits::{self, kind_info, Anchor, Extra, LimitSource, Limits, Projection, Window};
-use relay_core::metrics::{diagnose, reconcile};
-use relay_core::paths;
-use relay_core::sessions;
-use relay_core::store::Store;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -52,6 +43,15 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tandem_core::config::{Account, Config};
+use tandem_core::metrics::aggregate::{self, Bucket, Filter, Granularity, Report, Sum};
+use tandem_core::metrics::attribution::{Identities, Via};
+use tandem_core::metrics::indexer::{self, parse_ts};
+use tandem_core::metrics::limits::{self, kind_info, Anchor, Extra, LimitSource, Limits, Projection, Window};
+use tandem_core::metrics::{diagnose, reconcile};
+use tandem_core::paths;
+use tandem_core::sessions;
+use tandem_core::store::Store;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
@@ -72,7 +72,7 @@ pub mod events {
 }
 
 /// Reexportado do núcleo: a CLI e o app convertem o `rate_limit_event` do mesmo jeito.
-pub use relay_core::metrics::limits::limits_from_rate_limit;
+pub use tandem_core::metrics::limits::limits_from_rate_limit;
 
 /// Debounce dos pedidos de indexação.
 const DEBOUNCE: Duration = Duration::from_millis(1500);
@@ -270,7 +270,7 @@ fn run_jobs<R: Runtime>(app: &AppHandle<R>, store: &Store, idx: &Scope, lim: &Sc
         st.indexing = false;
         st.total_events = total;
         st.guessed_events = guessed;
-        st.index_version = relay_core::store::INDEX_VERSION;
+        st.index_version = tandem_core::store::INDEX_VERSION;
         if idx.any {
             st.last_run_ms = Utc::now().timestamp_millis();
             st.last_duration_ms = dur;
@@ -425,7 +425,7 @@ pub fn notify<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str, extra: Va
 }
 
 fn show_notification<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str, extra: Value) {
-    if let Err(e) = app.notification().builder().title(title).body(body).extra("relay", extra).show() {
+    if let Err(e) = app.notification().builder().title(title).body(body).extra("tandem", extra).show() {
         eprintln!("notificação: {e}");
     }
 }
@@ -540,7 +540,7 @@ fn on_rate_limit<R: Runtime>(app: &AppHandle<R>, payload: &str) -> Result<()> {
     Ok(())
 }
 
-/// Emite os eventos de `RELAY_SIMULATE` (ver doc do módulo).
+/// Emite os eventos de `TANDEM_SIMULATE` (ver doc do módulo).
 fn simulate<R: Runtime>(app: AppHandle<R>, file: PathBuf) {
     std::thread::spawn(move || {
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -991,7 +991,7 @@ fn default_export_path(t: ExportTable, fmt: ExportFormat) -> PathBuf {
     let dl = paths::home().join("Downloads");
     let dir = if dl.is_dir() { dl } else { paths::home() };
     let ext = if fmt == ExportFormat::Csv { "csv" } else { "json" };
-    dir.join(format!("relay-{}-{}.{ext}", t.slug(), Local::now().format("%Y%m%d-%H%M")))
+    dir.join(format!("tandem-{}-{}.{ext}", t.slug(), Local::now().format("%Y%m%d-%H%M")))
 }
 
 // ---------------------------------------------------------------------------
@@ -1120,7 +1120,7 @@ pub async fn metrics_compare<R: Runtime>(
             Some(a) => a,
             None => cfg.accounts.iter().map(|a| a.id.clone()).collect(),
         };
-        let pricing = relay_core::metrics::pricing::Pricing::load();
+        let pricing = tandem_core::metrics::pricing::Pricing::load();
         let identities = Identities::load(&cfg);
         with_mstore(&app, |s| {
             let base = Filter { accounts: Some(ids.clone()), from, to, ..Default::default() };
@@ -1194,7 +1194,7 @@ pub async fn metrics_facets<R: Runtime>(app: AppHandle<R>, accounts: Option<Vec<
     .await
 }
 
-/// Grava a tabela escolhida em CSV/JSON. `path` vazio = `~/Downloads/relay-<tabela>-<data>.<ext>`.
+/// Grava a tabela escolhida em CSV/JSON. `path` vazio = `~/Downloads/tandem-<tabela>-<data>.<ext>`.
 /// Devolve o caminho gravado.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn metrics_export<R: Runtime>(
@@ -1383,9 +1383,9 @@ pub async fn metrics_status<R: Runtime>(app: AppHandle<R>) -> CmdResult<IndexSta
 pub async fn metrics_test_notification<R: Runtime>(app: AppHandle<R>) -> CmdResult<()> {
     app.notification()
         .builder()
-        .title("Relay")
+        .title("Tandem")
         .body("Notificações funcionando.")
-        .extra("relay", json!({ "kind": "test" }))
+        .extra("tandem", json!({ "kind": "test" }))
         .show()
         .map_err(|e| fail(format!("notificação: {e}")))
 }
@@ -1456,11 +1456,11 @@ pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> anyhow::Result<()> {
             let _ = w.show();
             let _ = w.set_focus();
         }
-        let extra = a.notification().and_then(|n| n.extra().get("relay").cloned()).unwrap_or(Value::Null);
+        let extra = a.notification().and_then(|n| n.extra().get("tandem").cloned()).unwrap_or(Value::Null);
         let _ = h.emit(events::NOTIFICATION_CLICKED, extra);
     });
 
-    if let Ok(f) = std::env::var("RELAY_SIMULATE") {
+    if let Ok(f) = std::env::var("TANDEM_SIMULATE") {
         simulate(handle, PathBuf::from(f));
     }
     Ok(())
@@ -1486,7 +1486,7 @@ command_group!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use relay_core::metrics::Tokens;
+    use tandem_core::metrics::Tokens;
 
     fn fixture_event() -> Value {
         // Linha real de `tests/fixtures/live_simple.jsonl` (campo `msg`).
@@ -1526,7 +1526,7 @@ mod tests {
 
     #[test]
     fn every_fixture_rate_limit_event_converts() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/relay-core/tests/fixtures");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/tandem-core/tests/fixtures");
         let mut n = 0;
         for f in std::fs::read_dir(dir).unwrap().flatten() {
             for line in std::fs::read_to_string(f.path()).unwrap().lines() {

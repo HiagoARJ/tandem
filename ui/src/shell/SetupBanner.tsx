@@ -81,7 +81,7 @@ export function SetupBanner() {
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <strong className="text-base font-semibold text-fg">O Claude Code (claude.exe) não foi encontrado</strong>
               <span className="text-sm text-fg-2">
-                O Relay não embute o agente: ele inicia o CLI oficial. Escolha o executável para continuar.
+                O Tandem não embute o agente: ele inicia o CLI oficial. Escolha o executável para continuar.
               </span>
               {config?.claude_exe_error && <span className="font-mono text-xs break-words text-danger-text select-text">{config.claude_exe_error}</span>}
               <div className="mt-1.5 flex flex-wrap items-center gap-2">

@@ -3332,60 +3332,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
-name = "relay-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "calamine",
- "chrono",
- "ignore",
- "notify",
- "portable-pty",
- "pulldown-cmark",
- "raw-window-handle",
- "relay-core",
- "rusqlite",
- "serde",
- "serde_json",
- "similar",
- "syntect",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tempfile",
- "window-vibrancy",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "relay-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "relay-core",
- "serde_json",
-]
-
-[[package]]
-name = "relay-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "dirs 5.0.1",
- "rayon",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml 0.8.23",
-]
-
-[[package]]
 name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4032,6 +3978,60 @@ dependencies = [
  "pkg-config",
  "toml 0.8.23",
  "version-compare",
+]
+
+[[package]]
+name = "tandem-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calamine",
+ "chrono",
+ "ignore",
+ "notify",
+ "portable-pty",
+ "pulldown-cmark",
+ "raw-window-handle",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "similar",
+ "syntect",
+ "tandem-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tempfile",
+ "window-vibrancy",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tandem-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "serde_json",
+ "tandem-core",
+]
+
+[[package]]
+name = "tandem-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 5.0.1",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
 ]
 
 [[package]]

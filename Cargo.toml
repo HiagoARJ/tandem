@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/relay-core", "crates/relay-cli", "src-tauri"]
+members = ["crates/tandem-core", "crates/tandem-cli", "src-tauri"]
 # `ui` é a interface React (Vite + pnpm), não é crate Rust.
 exclude = ["ui"]
 

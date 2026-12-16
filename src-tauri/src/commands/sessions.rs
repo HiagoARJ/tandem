@@ -8,12 +8,12 @@ use crate::state::{self, blocking, events};
 use crate::transcript::{self, Transcript};
 use crate::watcher::SessionsChanged;
 use anyhow::{bail, Context};
-use relay_core::migrate;
-use relay_core::paths;
-use relay_core::sessions;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tandem_core::migrate;
+use tandem_core::paths;
+use tandem_core::sessions;
 use tauri::{AppHandle, Emitter, Runtime};
 
 /// Contas -> projetos -> conversas. `account`: só essa conta (padrão: todas).
@@ -87,7 +87,7 @@ pub async fn list_subagents<R: Runtime>(app: AppHandle<R>, session_path: String)
             }
             let stem = f.file_stem().unwrap_or_default().to_string_lossy().to_string();
             // O sidecar `<agente>.meta.json` traz agentType, description e o toolUseId.
-            let meta = relay_core::accounts::read_json(&f.with_extension("meta.json")).unwrap_or(serde_json::Value::Null);
+            let meta = tandem_core::accounts::read_json(&f.with_extension("meta.json")).unwrap_or(serde_json::Value::Null);
             let s = |k: &str| meta.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
             out.push(SubagentInfo {
@@ -179,7 +179,7 @@ pub struct PickedFolder {
 }
 
 /// Normaliza a pasta escolhida e diz qual conta a dona dela (sem salvar nada).
-fn picked(cfg: &relay_core::config::Config, dir: &Path) -> anyhow::Result<PickedFolder> {
+fn picked(cfg: &tandem_core::config::Config, dir: &Path) -> anyhow::Result<PickedFolder> {
     // Caminho absoluto e sem `.`/`..`, para casar com o `cwd` que o CLI grava nos `.jsonl`.
     // O `\\?\` que o `canonicalize` põe no Windows é removido, senão nada mais casa.
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
@@ -261,7 +261,7 @@ pub async fn forget_folder<R: Runtime>(app: AppHandle<R>, path: String) -> CmdRe
 
 // ---------- Copiar o histórico de um projeto para outra conta ----------
 
-/// Resumo do que `relay_core::migrate` faria (uma linha por `Action::describe()`).
+/// Resumo do que `tandem_core::migrate` faria (uma linha por `Action::describe()`).
 #[derive(Debug, Clone, Serialize)]
 pub struct CopyPlanView {
     pub from: String,
@@ -290,7 +290,7 @@ pub struct MigrateProgress {
 }
 
 /// Monta o plano de cópia das duas contas (`from` -> `to`) para a pasta `project`.
-fn copy_plan(cfg: &relay_core::config::Config, from: &str, to: &str, project: &str) -> anyhow::Result<(migrate::Plan, CopyPlanView)> {
+fn copy_plan(cfg: &tandem_core::config::Config, from: &str, to: &str, project: &str) -> anyhow::Result<(migrate::Plan, CopyPlanView)> {
     let src = cfg.account(from).with_context(|| format!("conta de origem '{from}' não existe"))?;
     let dst = cfg.account(to).with_context(|| format!("conta de destino '{to}' não existe"))?;
     let project = project.trim().trim_end_matches(['\\', '/']);
@@ -411,7 +411,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (acc_dir, proj) = (tmp.path().join("conta"), tmp.path().join("Projeto"));
         std::fs::create_dir_all(&proj).unwrap();
-        let mut cfg = relay_core::config::Config::default();
+        let mut cfg = tandem_core::config::Config::default();
         cfg.accounts[0].config_dir = acc_dir.to_string_lossy().into();
         cfg.add_account("outra", None, Some(&tmp.path().join("outra").to_string_lossy()), None).unwrap();
         cfg.add_rule(&proj.to_string_lossy(), "outra").unwrap();

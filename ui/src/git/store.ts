@@ -22,7 +22,7 @@ import { useTerminal } from "../terminal/store";
 import { gitApi, gitEvents } from "./api";
 import { samePath, type Package, type RepoStatus, type RunInfo, type RunView } from "./types";
 
-const CHAVE = "relay.git.v1";
+const CHAVE = "tandem.git.v1";
 
 /** Largura do painel (px): padrão e limites do arraste. */
 export const WIDTH = { min: 280, max: 640, initial: 372 };

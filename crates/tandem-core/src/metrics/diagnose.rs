@@ -1,5 +1,5 @@
 //! Conferência: o somatório dos eventos indexados **contra** o `cost-state` que o próprio
-//! CLI grava na conversa. É o jeito de saber se a contagem do Relay está certa, em vez de
+//! CLI grava na conversa. É o jeito de saber se a contagem do Tandem está certa, em vez de
 //! acreditar nela.
 //!
 //! ## O que os dados reais mostraram (192 + 126 conversas, 1,9 GB)
@@ -16,7 +16,7 @@
 //! conversa, inclusive os subagentes. Já cada linha `assistant` traz o `usage` **da própria
 //! chamada**, direto da API.
 //!
-//! Por isso o Relay usa **a soma dos eventos** como número de tokens (é a contagem da API,
+//! Por isso o Tandem usa **a soma dos eventos** como número de tokens (é a contagem da API,
 //! chamada por chamada) e o `cost-state` como (a) conferência e (b) custo oficial em dólar,
 //! e só quando ele cobre a conversa inteira — o que é checado pelo `cache_read`.
 
@@ -257,7 +257,7 @@ pub fn run(store: &Store, cfg: &Config, tolerance: f64, worst_n: usize) -> Resul
     d.note = format!(
         "Comparação feita só nas {} conversa(s) em que o `cost-state` cobre tudo (as outras {} ainda estavam \
          sendo gravadas). Nelas, a leitura de cache — o campo em que as duas contagens coincidem — difere {:+.2}%. \
-         A diferença em tokens novos ({:+.2}%) vem de o `cost-state` ser um acumulador do CLI, enquanto o Relay \
+         A diferença em tokens novos ({:+.2}%) vem de o `cost-state` ser um acumulador do CLI, enquanto o Tandem \
          soma o `usage` de cada chamada, que é a contagem da própria API.",
         d.complete,
         d.partial,

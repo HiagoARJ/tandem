@@ -262,7 +262,7 @@ export function TitleBar() {
           className="h-[18px] w-[18px] rounded-xs"
           style={{ background: "linear-gradient(135deg, var(--accent-text), var(--accent-2-text) 55%, var(--accent-3-text))", boxShadow: "0 4px 14px -6px var(--accent-text)" }}
         />
-        <span className="text-base font-semibold tracking-[0.2px] text-fg">Relay</span>
+        <span className="text-base font-semibold tracking-[0.2px] text-fg">Tandem</span>
       </div>
 
       {/* Faixa de abas. Rola na horizontal, sem barra de rolagem visível. Só as ABAS rolam: o "+"

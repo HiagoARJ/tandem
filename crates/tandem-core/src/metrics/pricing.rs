@@ -1,5 +1,5 @@
 //! Custo equivalente em API (US$/MTok). Só referência: assinatura não cobra por token.
-//! Sobrescrevível em `%APPDATA%\Relay\pricing.toml` (`[models."claude-opus-5-5"] input = 4.0 ...`).
+//! Sobrescrevível em `%APPDATA%\Tandem\pricing.toml` (`[models."claude-opus-5-5"] input = 4.0 ...`).
 
 use super::Tokens;
 use serde::{Deserialize, Serialize};

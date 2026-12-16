@@ -15,7 +15,7 @@ import { Menu } from "../components/Menu";
 import { useGit, type Grupo } from "./store";
 
 /** Tipo do `dataTransfer` de um repositório arrastado (o valor é o caminho). */
-export const TIPO_ARRASTE = "application/x-relay-repo";
+export const TIPO_ARRASTE = "application/x-tandem-repo";
 
 /** Começa o arraste de um repositório (linha de título do `RepoCard`). */
 export function comecarArraste(e: DragEvent, path: string): void {

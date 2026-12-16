@@ -129,7 +129,7 @@ pub fn plain(text: &str) -> String {
 /// camada ganha de regra em camada, por mais específica que a de dentro seja. A alternativa
 /// seria contar classes no seletor, e aí cada escopo novo do `syntect` (que pode ter 4 ou 5
 /// átomos) voltaria a vencer o tema e a estourar o contraste.
-pub const SYNTAX_LAYER: &str = "relay-syntax";
+pub const SYNTAX_LAYER: &str = "tandem-syntax";
 
 /// Prefixa cada seletor de `css` com `scope`, sem mexer no corpo das regras, e já tira as
 /// declarações de `background-color`.

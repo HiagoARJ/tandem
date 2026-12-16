@@ -7,14 +7,14 @@
 use crate::error::{fail, CmdResult};
 use crate::state::{self, blocking, events, lock};
 use anyhow::{bail, Context};
-use relay_core::accounts::{self, Identity};
-use relay_core::config::{config_path, Account, Config, Rule};
-use relay_core::metrics::limits::{self, Limits};
-use relay_core::{migrate, paths};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
+use tandem_core::accounts::{self, Identity};
+use tandem_core::config::{config_path, Account, Config, Rule};
+use tandem_core::metrics::limits::{self, Limits};
+use tandem_core::{migrate, paths};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 #[cfg(windows)]
@@ -231,7 +231,7 @@ pub fn prepare_account_dir(
     Ok(log)
 }
 
-const NO_PROJECTS_PREFIX: &str = r"\\?\Relay\sem-projetos";
+const NO_PROJECTS_PREFIX: &str = r"\\?\Tandem\sem-projetos";
 
 /// Edita uma conta. Campos ausentes não mudam. `default_model: ""` limpa o modelo.
 /// `prefixes`, se enviado, **substitui** todas as regras de pasta da conta.
@@ -361,7 +361,7 @@ pub async fn login_account<R: Runtime>(app: AppHandle<R>, id: String) -> CmdResu
     Ok(())
 }
 
-/// Mesmo que `relay_core::accounts::login`, mas com console próprio (o app não tem console).
+/// Mesmo que `tandem_core::accounts::login`, mas com console próprio (o app não tem console).
 fn run_login(cfg: &Config, acc: &Account) -> anyhow::Result<()> {
     std::fs::create_dir_all(acc.dir())?;
     let mut c = accounts::claude_command(cfg, acc)?;

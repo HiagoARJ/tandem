@@ -1,5 +1,5 @@
 /* =============================================================================================
-   Relay — design system "liquid glass"
+   Tandem — design system "liquid glass"
    =============================================================================================
 
    Três camadas, nesta ordem:
@@ -432,7 +432,7 @@
   --aurora-3: transparent;
 }
 
-/* Temas do canvas "25 temas" convertidos para os tokens do Relay. Gerado por contraste.py:
+/* Temas do canvas "25 temas" convertidos para os tokens do Tandem. Gerado por contraste.py:
    todo texto/ícone >= 4.5:1 e todo --cat >= 3:1 sobre o vidro nível 1 (78%) no pior papel de
    parede; --accent-fg >= 4.5:1 sobre --accent. */
 

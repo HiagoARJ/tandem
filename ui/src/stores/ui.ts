@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 
-const CHAVE = "relay.ui.v1";
+const CHAVE = "tandem.ui.v1";
 
 interface Salvo {
   /** Barra de conversas (à direita) recolhida. */

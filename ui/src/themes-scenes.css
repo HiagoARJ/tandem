@@ -154,7 +154,7 @@
 }
 
 /* Peças pequenas que o OpenShark punha no canto de baixo à direita ficariam atrás da barra de
-   conversas do Relay (e quase sumiriam no vidro dela). Por isso elas se medem a partir de
+   conversas do Tandem (e quase sumiriam no vidro dela). Por isso elas se medem a partir de
    `--w-sidebar`: caem na área central, que é onde a tela inicial deixa a cena aparecer inteira. */
 
 @keyframes ts-spin {

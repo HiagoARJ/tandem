@@ -1,4 +1,4 @@
-# Relay
+# Tandem
 
 App desktop em Rust para rodar **N contas do Claude Code ao mesmo tempo**, uma por
 `CLAUDE_CONFIG_DIR`. O app **não reimplementa o agente**: ele inicia o `claude.exe` oficial em
@@ -8,14 +8,19 @@ por cima. Por isso o comportamento é o mesmo do CLI e as conversas continuam ap
 
 | Parte | Pasta | O que é |
 |---|---|---|
-| Núcleo | `crates/relay-core` | config, contas, projetos, sessões, motor (`engine/`), métricas, migração |
-| CLI | `crates/relay-cli` | binário `relay` (`accounts`, `migrate`, `limits`, `usage`, ...) |
+| Núcleo | `crates/tandem-core` | config, contas, projetos, sessões, motor (`engine/`), métricas, migração |
+| CLI | `crates/tandem-cli` | binário `tandem` (`accounts`, `migrate`, `limits`, `usage`, ...) |
 | App | `src-tauri` | Tauri 2: comandos, watcher, render de markdown/diff |
 | Interface | `ui` | React 19 + Vite + TypeScript + Tailwind 4 + Framer Motion + lucide-react (pnpm) |
 
-A configuração do app fica em `%APPDATA%\Relay\config.toml` (contas, regras pasta → conta,
-overrides e o caminho do `claude.exe`). A variável `RELAY_HOME` troca essa pasta, o que é
+A configuração do app fica em `%APPDATA%\Tandem\config.toml` (contas, regras pasta → conta,
+overrides e o caminho do `claude.exe`). A variável `TANDEM_HOME` troca essa pasta, o que é
 útil para testar sem mexer na configuração real.
+
+O app já se chamou **ClaudeDuo** e **Relay**. Na primeira execução o Tandem herda os dados do
+nome anterior: a pasta `%APPDATA%\Relay` é copiada (a original fica intacta), e as preferências
+da interface (abas lembradas, grupos do git, larguras) vêm do `localStorage` do Relay. O Relay
+instalado continua na máquina até ser desinstalado; os dois não se atualizam um ao outro.
 
 ---
 
@@ -47,7 +52,7 @@ Dá para rodar as duas metades separadas, que é o que ajuda a depurar:
 
 ```powershell
 pnpm --dir ui dev      # só a interface, em http://localhost:1420 (os comandos Tauri falham)
-cargo run -p relay-app # só o app; em debug ele carrega a interface do Vite acima
+cargo run -p tandem-app # só o app; em debug ele carrega a interface do Vite acima
 ```
 
 Os testes marcados `#[ignore]` falam com o `claude.exe` de verdade e **gastam plano**. Rode só
@@ -68,8 +73,8 @@ Saída (em `target/release/bundle/`):
 
 | Arquivo | Alvo | Escopo |
 |---|---|---|
-| `nsis\Relay_0.1.0_x64-setup.exe` | NSIS | **por usuário** (`perMachine: false`), sem UAC |
-| `msi\Relay_0.1.0_x64_pt-BR.msi` | WiX v3 | por máquina (pede administrador) |
+| `nsis\Tandem_0.1.0_x64-setup.exe` | NSIS | **por usuário** (`perMachine: false`), sem UAC |
+| `msi\Tandem_0.1.0_x64_pt-BR.msi` | WiX v3 | por máquina (pede administrador) |
 
 **Use o NSIS.** O MSI está nos alvos porque foi pedido, mas o template WiX do Tauri fixa
 `InstallScope="perMachine"`: não dá para fazer um MSI por usuário sem substituir o template
@@ -80,21 +85,21 @@ O que o `tauri.conf.json` define hoje (não dá para comentar dentro de JSON, en
 
 | Chave | Valor | Por quê |
 |---|---|---|
-| `productName` | `Relay` | nome do `.exe`, do atalho e do que aparece nas notificações |
-| `identifier` | `com.relay.desktop` | vira o **AppUserModelID** dos atalhos (veja abaixo) |
+| `productName` | `Tandem` | nome do `.exe`, do atalho e do que aparece nas notificações |
+| `identifier` | `com.tandem.desktop` | vira o **AppUserModelID** dos atalhos (veja abaixo) |
 | `version` | `0.1.0` | versão do instalador e do "Programas e Recursos" |
-| `bundle.publisher` | `Relay` | sem isso o Tauri usaria `relay` (2º pedaço do identifier) |
+| `bundle.publisher` | `Tandem` | sem isso o Tauri usaria `tandem` (2º pedaço do identifier) |
 | `bundle.category` | `DeveloperTool` | metadado do pacote |
-| `bundle.copyright` / `license` | `Copyright © 2026 Relay` / `MIT` | metadados do instalador |
+| `bundle.copyright` / `license` | `Copyright © 2026 Tandem` / `MIT` | metadados do instalador |
 | `bundle.shortDescription` / `longDescription` | texto em pt-BR | descrição no instalador e no painel |
 | `bundle.targets` | `["nsis", "msi"]` | os dois instaladores do Windows |
-| `windows.nsis.installMode` | `currentUser` | instala em `%LOCALAPPDATA%\Relay`, **sem UAC** |
+| `windows.nsis.installMode` | `currentUser` | instala em `%LOCALAPPDATA%\Tandem`, **sem UAC** |
 | `windows.nsis.languages` | `["PortugueseBR", "English"]` | instalador em pt-BR (o Tauri traz `PortugueseBR.nsh`) |
 | `windows.nsis.displayLanguageSelector` | `false` | usa o idioma do Windows; em pt-BR cai no 1º da lista |
 | `windows.nsis.installerIcon` / `uninstallerIcon` | `icons/icon.ico` | ícone do instalador e do desinstalador |
 | `windows.nsis.compression` | `lzma` | instalador menor |
 | `windows.wix.language` | `["pt-BR"]` | MSI em pt-BR |
-| `windows.wix.upgradeCode` | `ca9ce8f6-…` | fixo, senão cada mudança de nome cria um app "novo" |
+| `windows.wix.upgradeCode` | `025822f3-…` | fixo dentro de um mesmo nome de app; trocou de propósito quando o Relay virou Tandem, para o MSI novo não se passar por atualização do antigo |
 | `windows.allowDowngrades` | `false` | não deixa instalar uma versão mais velha por cima |
 | `windows.webviewInstallMode` | `downloadBootstrapper` | veja [WebView2](#webview2) |
 
@@ -123,10 +128,10 @@ interface carregar, para a janela não piscar na cor errada no primeiro quadro.
 
 O template NSIS do Tauri cria, **sempre** (fora dos modos `/UPDATE` e `/NS`):
 
-- Menu Iniciar: `%AppData%\Microsoft\Windows\Start Menu\Programs\Relay.lnk`
-- Área de trabalho: `%UserProfile%\Desktop\Relay.lnk`
+- Menu Iniciar: `%AppData%\Microsoft\Windows\Start Menu\Programs\Tandem.lnk`
+- Área de trabalho: `%UserProfile%\Desktop\Tandem.lnk`
 
-Os dois recebem a propriedade `System.AppUserModel.ID = com.relay.desktop`. Não definimos
+Os dois recebem a propriedade `System.AppUserModel.ID = com.tandem.desktop`. Não definimos
 `startMenuFolder` de propósito: o atalho fica direto em *Programas*, que é onde o Windows procura
 o AppUserModelID mais rápido.
 
@@ -139,7 +144,7 @@ AppUserModelID** que o app usa ao criar o toast. O `tauri-plugin-notification` s
 
 - rodando por `cargo tauri dev` / `cargo tauri build`, o toast sai como **"Windows PowerShell"**
   (é o AppUserModelID de fallback da API de toast). Isso é esperado e não é um defeito;
-- rodando o app **instalado**, o toast sai como **"Relay"**.
+- rodando o app **instalado**, o toast sai como **"Tandem"**.
 
 Para conferir depois de instalar:
 
@@ -147,17 +152,17 @@ Para conferir depois de instalar:
 # 1) o atalho existe e carrega o AppUserModelID certo?
 $sh = New-Object -ComObject Shell.Application
 $f = $sh.NameSpace("$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
-$f.ParseName("Relay.lnk").ExtendedProperty("System.AppUserModel.ID")   # -> com.relay.desktop
+$f.ParseName("Tandem.lnk").ExtendedProperty("System.AppUserModel.ID")   # -> com.tandem.desktop
 
 # 2) o Windows registrou o app para notificações?
 Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings" |
-  Where-Object { $_.PSChildName -like "*relay*" }
+  Where-Object { $_.PSChildName -like "*tandem*" }
 ```
 
 Verificado em 09/11/2026 **sem instalar**, rodando o `.exe` de release copiado para fora de
 `target\` e criando à mão um atalho de Menu Iniciar com o mesmo AppUserModelID (é o que a macro
 `SetLnkAppUserModelId` do instalador faz). Depois do primeiro toast a chave
-`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.relay.desktop` passou
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.tandem.desktop` passou
 a existir, e **nenhuma** chave de `WindowsPowerShell` foi criada: o toast saiu com o
 AppUserModelID do app, não com o de fallback. Nesta máquina o banner não chega a aparecer na
 tela porque o shell do desktop foi substituído por um tema de terceiros que não desenha a
@@ -166,7 +171,7 @@ Central de Notificações do Windows — isso é do ambiente, não do app.
 O `cargo tauri build` avisa que o identifier termina em `.app` e que isso "conflita com a
 extensão de bundle do macOS". **No Windows o aviso é inofensivo** e foi mantido de propósito: o
 identifier é exatamente o AppUserModelID gravado nos atalhos, e mudá-lo trocaria a identidade do
-app para o Windows (notificações, dados do WebView2 em `%APPDATA%\com.relay.desktop`).
+app para o Windows (notificações, dados do WebView2 em `%APPDATA%\com.tandem.desktop`).
 
 O item 2 só aparece **depois do primeiro toast**. Se o nome continuar errado, o cache de atalhos
 do shell costuma ser a causa: `Stop-Process -Name explorer` (o Explorer reinicia sozinho) e
@@ -216,15 +221,15 @@ Quando **nenhuma conta tem credencial**, aparece uma faixa discreta com atalho p
 ## Linha de comando
 
 ```powershell
-relay accounts                     # contas, login e limites
-relay limits                       # 5h, semanal e créditos, com projeção e origem do dado
-relay usage --since 7d             # tokens por conta/projeto/modelo
-relay usage --since 7d --by-session # conversa por conversa, com dono e custo oficial
-relay index --full                 # reindexa tudo do zero
-relay diagnose                     # confere a contagem contra o `cost-state` do CLI
-relay plan --kind seven_day --project <pasta>   # quanto da semana esse projeto consumiu
-relay where <pasta>                # qual conta é dona de uma pasta
-relay migrate --to trabalho --match 'C:\Users\Dev\Desktop\Trabalho'
+tandem accounts                     # contas, login e limites
+tandem limits                       # 5h, semanal e créditos, com projeção e origem do dado
+tandem usage --since 7d             # tokens por conta/projeto/modelo
+tandem usage --since 7d --by-session # conversa por conversa, com dono e custo oficial
+tandem index --full                 # reindexa tudo do zero
+tandem diagnose                     # confere a contagem contra o `cost-state` do CLI
+tandem plan --kind seven_day --project <pasta>   # quanto da semana esse projeto consumiu
+tandem where <pasta>                # qual conta é dona de uma pasta
+tandem migrate --to trabalho --match 'C:\Users\Dev\Desktop\Trabalho'
 ```
 
 ### Como o uso é contado

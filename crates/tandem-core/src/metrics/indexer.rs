@@ -661,7 +661,7 @@ mod tests {
         assert!(stt.offset < stt.size);
     }
 
-    /// Plano emprestado: o trecho em que o Relay rodou a conversa com a credencial de outra
+    /// Plano emprestado: o trecho em que o Tandem rodou a conversa com a credencial de outra
     /// conta vai para QUEM PAGOU, mesmo com a transcrição declarando a dona da pasta. Fora do
     /// trecho, vale o que a transcrição diz. (O CLI não deixa rastro da credencial emprestada,
     /// então sem isto o uso emprestado contava para a conta errada.)

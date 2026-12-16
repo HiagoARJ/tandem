@@ -31,7 +31,7 @@ pub enum Via {
     Owner,
     /// Fronteira `credential_org`: a organização trocou no meio da conversa.
     Org,
-    /// Plano emprestado: o Relay subiu a conversa com a credencial de OUTRA conta. O CLI não
+    /// Plano emprestado: o Tandem subiu a conversa com a credencial de OUTRA conta. O CLI não
     /// registra isso na transcrição, então a fonte é o próprio app (`borrowed_plans`).
     Lent,
     /// Sem informação na transcrição: palpite pela regra de pasta (uso **estimado**).
@@ -160,7 +160,7 @@ fn org_of_credential_attachment(line: &str) -> Option<&str> {
 }
 
 /// Identidades (conta + organização) de cada conta configurada, lidas do `.claude.json`.
-/// É o que liga o `session-owner`/`credential_org` da transcrição a uma conta do Relay.
+/// É o que liga o `session-owner`/`credential_org` da transcrição a uma conta do Tandem.
 #[derive(Debug, Clone, Default)]
 pub struct Identities {
     /// (id da conta, identidade lida do `oauthAccount`).
@@ -177,7 +177,7 @@ impl Identities {
         read_json(&a.global_json()).ok().as_ref().and_then(identity_from_oauth)
     }
 
-    /// Conta do Relay dona de uma identidade. Casa primeiro pelo par conta+organização
+    /// Conta do Tandem dona de uma identidade. Casa primeiro pelo par conta+organização
     /// (a chave de identidade), depois só pela organização (o `credential_org` não traz a
     /// conta) e por fim só pela conta.
     pub fn account_of(&self, acct: &str, org: &str) -> Option<&str> {

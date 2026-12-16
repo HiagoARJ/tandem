@@ -47,7 +47,7 @@ const termApi = {
   list: () => invoke<(TermInfo & { output: string })[]>("term_list"),
 };
 
-const CHAVE = "relay.terminal.v1";
+const CHAVE = "tandem.terminal.v1";
 
 function shellSalvo(): string | null {
   try {

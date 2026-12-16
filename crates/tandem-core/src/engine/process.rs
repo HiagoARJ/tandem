@@ -479,7 +479,7 @@ fn dispatch(inner: &Arc<Inner>, msg: Incoming, ev: &mpsc::UnboundedSender<Engine
         }
         Incoming::ControlRequest { request_id, subtype, .. } if subtype != "can_use_tool" => {
             // Hooks/MCP do SDK não são usados pelo app: responder erro para o CLI não travar.
-            let resp = protocol::control_response_error(request_id, &format!("subtipo não suportado pelo Relay: {subtype}"));
+            let resp = protocol::control_response_error(request_id, &format!("subtipo não suportado pelo Tandem: {subtype}"));
             let _ = write_value(inner, &resp);
         }
         _ => {}

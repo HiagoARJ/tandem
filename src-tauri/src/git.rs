@@ -16,13 +16,13 @@
 //! Este módulo não conhece o Tauri: os comandos ficam em `commands/git.rs`.
 
 use anyhow::{anyhow, bail, Context, Result};
-use relay_core::paths::norm;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use tandem_core::paths::norm;
 
 /// `CREATE_NO_WINDOW`: o app é GUI, um `git` filho abriria um console piscando.
 #[cfg(windows)]

@@ -1,9 +1,9 @@
 {
-  "name": "relay-ui",
+  "name": "tandem-ui",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Interface do Relay (React 19 + Vite + Tailwind 4 + Framer Motion).",
+  "description": "Interface do Tandem (React 19 + Vite + Tailwind 4 + Framer Motion).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

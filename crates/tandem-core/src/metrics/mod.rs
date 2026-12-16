@@ -27,7 +27,7 @@ use std::ops::AddAssign;
 /// Uma chamada à API (mensagem do assistente), já deduplicada e com o dono resolvido.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UsageEvent {
-    /// Conta do Relay a quem o uso é atribuído: identidade declarada na transcrição ou,
+    /// Conta do Tandem a quem o uso é atribuído: identidade declarada na transcrição ou,
     /// na falta dela, a regra de pasta. É o que entra nos totais por conta.
     pub account: String,
     /// Pasta de conta de onde a transcrição foi lida. Pode ser diferente de `account`

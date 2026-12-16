@@ -100,7 +100,7 @@ export function estadoJanela(w: WindowView, agora: number): EstadoJanela {
       restante: null,
       tom: "neutral",
       veredito: reset ? `Reiniciou ${reset} · ainda sem medição da janela nova` : "Reiniciou · ainda sem medição da janela nova",
-      detalhe: `Antes do reset estava em ${fmt.pctOf(w.percent)}. Uma conversa nesta conta pelo Relay mede de novo.`,
+      detalhe: `Antes do reset estava em ${fmt.pctOf(w.percent)}. Uma conversa nesta conta pelo Tandem mede de novo.`,
     };
   }
 
@@ -123,7 +123,7 @@ export function estadoJanela(w: WindowView, agora: number): EstadoJanela {
       restante,
       tom: "warn",
       veredito: "Leitura velha: no ritmo daquela hora, já teria chegado a 100%",
-      detalhe: `${detalheRitmo} · uma conversa nesta conta pelo Relay mede de novo`,
+      detalhe: `${detalheRitmo} · uma conversa nesta conta pelo Tandem mede de novo`,
     };
   }
   if (p?.hits_before_reset && !Number.isNaN(eta)) {
@@ -265,7 +265,7 @@ function WindowRow({ w, e, idadeCartao }: { w: WindowView; e: EstadoJanela; idad
  *
  * O texto antigo ("aparecem depois do primeiro uso do CLI") era falso para a conta Trabalho, que tem
  * 71 conversas de uso: o CLI em modo headless não grava o cache de limites, e quando grava pode
- * apagar. Quem mede, de forma confiável, é o Relay — no `rate_limit_event` de cada resposta de
+ * apagar. Quem mede, de forma confiável, é o Tandem — no `rate_limit_event` de cada resposta de
  * uma conversa que roda pelo app.
  */
 function LimitCardVazio({ l, index }: { l: AccountLimits; index: number }) {
@@ -288,7 +288,7 @@ function LimitCardVazio({ l, index }: { l: AccountLimits; index: number }) {
         {l.other_identity
           ? "O cache de limites que existe é de outra conta, então não vale para esta. "
           : "Ainda não houve uma medição dos limites desta conta. "}
-        O Relay mede a cada resposta de uma conversa desta conta aberta pelo app.
+        O Tandem mede a cada resposta de uma conversa desta conta aberta pelo app.
       </p>
     </GlassCard>
   );
@@ -336,7 +336,7 @@ function LimitCard({ l, index }: { l: AccountLimits; index: number }) {
         <Tooltip
           content={
             l.stale
-              ? `Última medição ${fmt.ageMin(l.age_min)}. O número pode ter mudado desde então: uma conversa nesta conta pelo Relay mede de novo.`
+              ? `Última medição ${fmt.ageMin(l.age_min)}. O número pode ter mudado desde então: uma conversa nesta conta pelo Tandem mede de novo.`
               : `Medido ${fmt.ageMin(l.age_min)}.`
           }
         >

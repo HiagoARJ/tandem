@@ -8,9 +8,9 @@
 //! Fora deles (threads, `spawn_blocking`): [`config`] e [`with_store`] a partir de um `AppHandle`.
 
 use anyhow::Result;
-use relay_core::config::Config;
-use relay_core::store::Store;
 use std::sync::{Mutex, MutexGuard};
+use tandem_core::config::Config;
+use tandem_core::store::Store;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// Eventos emitidos pelo backend (nome usado no `listen` do JS).

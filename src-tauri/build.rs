@@ -7,7 +7,7 @@ fn main() {
         let _ = std::fs::create_dir_all(&dist);
         let _ = std::fs::write(
             dist.join("index.html"),
-            "<!doctype html><meta charset=utf-8><title>Relay</title>\
+            "<!doctype html><meta charset=utf-8><title>Tandem</title>\
              <p style=\"font-family:sans-serif\">Interface não compilada. Rode <code>trunk build</code> em <code>ui/</code>.</p>",
         );
     }

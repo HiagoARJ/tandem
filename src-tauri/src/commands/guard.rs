@@ -18,13 +18,13 @@
 
 use crate::error::{fail, CmdResult};
 use crate::state::{self, blocking, lock};
-use relay_core::config::Guard;
-use relay_core::metrics::limits::{guard_breach, Breach};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
+use tandem_core::config::Guard;
+use tandem_core::metrics::limits::{guard_breach, Breach};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// Intervalo entre duas avaliações.
@@ -177,7 +177,7 @@ pub async fn guard_set<R: Runtime>(
 pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> anyhow::Result<()> {
     app.manage(GuardState::default());
     let h = app.handle().clone();
-    std::thread::Builder::new().name("relay-guard".into()).spawn(move || loop {
+    std::thread::Builder::new().name("tandem-guard".into()).spawn(move || loop {
         std::thread::sleep(POLL);
         tick(&h);
     })?;

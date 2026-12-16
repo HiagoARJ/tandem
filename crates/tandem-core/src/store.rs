@@ -1,4 +1,4 @@
-//! Banco SQLite do app (`%APPDATA%\Relay\state.db`): índice de consumo, snapshots de
+//! Banco SQLite do app (`%APPDATA%\Tandem\state.db`): índice de consumo, snapshots de
 //! limites, totais oficiais das conversas e metadados de UI. As transcrições continuam
 //! sendo a fonte da verdade — o banco é só um cache reconstruível.
 //!
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS limit_hits (
     PRIMARY KEY (kind, resets_at, own_acct, own_org, account)
 );
 
--- Plano emprestado: trechos de uma conversa que o Relay rodou com a credencial de OUTRA conta
+-- Plano emprestado: trechos de uma conversa que o Tandem rodou com a credencial de OUTRA conta
 -- (a conversa fica na pasta dela, mas quem pagou foi a outra). O CLI não registra no transcript
 -- de quem era a credencial, então quem guarda é o app. NÃO é tabela de índice: não dá para
 -- reconstruir a partir das transcrições, por isso sobrevive à troca de INDEX_VERSION.

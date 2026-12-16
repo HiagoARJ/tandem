@@ -2,7 +2,7 @@
 //!
 //! A pergunta que interessa ("este projeto comeu quantos % da minha semana?") não dá para
 //! responder com tokens, porque o plano não é medido em tokens. Mas dá para **estimar** a
-//! taxa de conversão, cruzando duas coisas que o Relay já tem:
+//! taxa de conversão, cruzando duas coisas que o Tandem já tem:
 //!
 //! - **o quanto a janela andou** — a diferença de `utilization` entre duas medições da
 //!   mesma janela (`limit_snapshots`), e as janelas que **bateram 100%** (`limit_hits`,

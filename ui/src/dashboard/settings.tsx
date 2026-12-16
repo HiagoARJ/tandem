@@ -180,14 +180,14 @@ export function AlertsPanel() {
             onChange={(v) => void alternar("notify_done", v)}
             disabled={!prefs}
             label="Notificar resposta pronta"
-            description="Só quando a janela do Relay não está em foco"
+            description="Só quando a janela do Tandem não está em foco"
           />
           <Switch
             checked={!!prefs?.notify_permission}
             onChange={(v) => void alternar("notify_permission", v)}
             disabled={!prefs}
             label="Notificar aprovação pendente"
-            description="Só quando a janela do Relay não está em foco"
+            description="Só quando a janela do Tandem não está em foco"
           />
         </div>
 

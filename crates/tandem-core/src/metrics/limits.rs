@@ -2,13 +2,13 @@
 //!
 //! 1. **cache do CLI** — `cachedUsageUtilization` no `.claude.json` da conta. É o que o CLI
 //!    oficial grava, mas demora a aparecer (e na conta Trabalho desta máquina ainda não existe);
-//! 2. **snapshots** — tudo que o Relay já viu, gravado em `limit_snapshots`. Serve de
+//! 2. **snapshots** — tudo que o Tandem já viu, gravado em `limit_snapshots`. Serve de
 //!    histórico e de ritmo (%/h);
 //! 3. **ao vivo** — `rate_limit_event` do próprio stream do CLI, com `utilization`,
 //!    `resetsAt` e `unifiedWindows`. É a **única** fonte em tempo real.
 //!
 //! [`effective`] junta as três: o cache como base e qualquer snapshot mais novo por cima.
-//! A CLI e o app usam a mesma função, então `relay limits` não diz mais "sem dados" quando
+//! A CLI e o app usam a mesma função, então `tandem limits` não diz mais "sem dados" quando
 //! existe medição ao vivo mais nova que o cache.
 //!
 //! As mensagens "You've hit your 5-hour limit — resets 11:10am" das transcrições são lidas
@@ -441,7 +441,7 @@ pub fn effective(store: &Store, acc: &Account, live: Option<&Limits>) -> Result<
 /// Janela real de 5h (ou semanal) informada pela API: termina em `resets_at`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Anchor {
-    /// Conta do Relay (resolvida) a que a janela pertence.
+    /// Conta do Tandem (resolvida) a que a janela pertence.
     pub account: String,
     pub kind: String,
     /// Fim da janela, em unix segundos — é o `resets_at` que a API informou.

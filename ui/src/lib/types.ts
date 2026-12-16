@@ -3,7 +3,7 @@
  *
  * São ESCRITOS À MÃO, e isso é uma decisão, não preguiça: gerar com `ts-rs` exigiria anotar os
  * structs em `commands/accounts.rs`, `commands/chat.rs` e `commands/metrics.rs`, que pertencem a
- * outros agentes neste momento, e exigiria um `#[derive(TS)]` em tipos do `relay-core` também.
+ * outros agentes neste momento, e exigiria um `#[derive(TS)]` em tipos do `tandem-core` também.
  * O arquivo equivalente da interface antiga (`ui-leptos/src/types.rs`) já era um espelho manual,
  * então isto não é um retrocesso. Se um dia valer gerar, o caminho é:
  *   1. `ts-rs` em `src-tauri/Cargo.toml` (dev-dependency);

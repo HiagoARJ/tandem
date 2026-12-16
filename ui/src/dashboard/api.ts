@@ -56,7 +56,7 @@ export const metrics = {
 
   facets: (accounts: string[] | null) => invoke<Facets>("metrics_facets", { accounts }),
 
-  /** Grava a tabela escolhida. `path` vazio = `~/Downloads/relay-<tabela>-<data>.<ext>`. */
+  /** Grava a tabela escolhida. `path` vazio = `~/Downloads/tandem-<tabela>-<data>.<ext>`. */
   export: (filter: ReportFilter, granularity: Granularity, table: ExportTable, format: ExportFormat, path: string | null) =>
     invoke<string>("metrics_export", { filter, granularity, table, format, path }),
 

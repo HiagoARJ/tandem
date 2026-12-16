@@ -14,12 +14,12 @@
 use crate::error::{fail, CmdResult};
 use crate::state;
 use anyhow::{bail, Context, Result};
-use relay_core::accounts;
-use relay_core::config::Config;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
+use tandem_core::accounts;
+use tandem_core::config::Config;
 use tauri::{AppHandle, Runtime};
 
 /// Sem janela de console ao rodar `claude --version` (o app é `windows_subsystem = "windows"`,

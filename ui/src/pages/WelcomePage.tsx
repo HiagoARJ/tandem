@@ -115,7 +115,7 @@ export function WelcomePage() {
       {/* Placa de vidro: este texto fica direto sobre o Mica, e o Mica é o papel de parede do
           usuário. Sem a placa, num papel de parede claro o contraste cai para 1,1:1. */}
       <GlassCard level={2} lustre className="flex w-full max-w-[880px] flex-col items-center gap-1.5 px-8 py-5 text-center">
-        <h1 className="text-3xl font-bold tracking-tight text-fg">Relay</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-fg">Tandem</h1>
         <p className="max-w-lg text-base text-fg-2">Continue uma conversa recente, ou comece uma nova em um projeto.</p>
       </GlassCard>
 

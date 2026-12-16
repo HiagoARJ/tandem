@@ -173,7 +173,7 @@ pub fn map(session: &Path) -> anyhow::Result<AgentsMap> {
     for p in rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "jsonl")) {
         let stem = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
         let agent_id = stem.strip_prefix("agent-").unwrap_or(&stem).to_string();
-        let meta = relay_core::accounts::read_json(&p.with_extension("meta.json")).unwrap_or(Value::Null);
+        let meta = tandem_core::accounts::read_json(&p.with_extension("meta.json")).unwrap_or(Value::Null);
         let txt = |k: &str| meta.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let Some(r) = resumir(&p) else { continue };
         let mut tokens = Tokens::default();

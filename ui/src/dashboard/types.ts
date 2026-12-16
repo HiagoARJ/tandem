@@ -1,6 +1,6 @@
 /**
  * Tipos do JSON dos comandos `metrics_*` (`src-tauri/src/commands/metrics.rs` e
- * `crates/relay-core/src/metrics/**`).
+ * `crates/tandem-core/src/metrics/**`).
  *
  * Ficam aqui, e não em `src/lib/types.ts`, por dois motivos: o painel é o único consumidor, e
  * assim a leva 2 não precisa editar um arquivo compartilhado (o agente do chat fez o mesmo com
@@ -241,7 +241,7 @@ export interface IdentityRow {
   organization_uuid: string;
   /** E-mail e organização, quando a conta está configurada. */
   label: string;
-  /** Conta do Relay a que foi atribuída. */
+  /** Conta do Tandem a que foi atribuída. */
   account: string;
   declared: boolean;
 }

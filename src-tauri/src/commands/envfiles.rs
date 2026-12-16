@@ -163,7 +163,7 @@ pub fn write(repo: &Path, rel: &str, text: &str, expected_ms: i64) -> Result<Env
     let final_ = if crlf { limpo.replace('\n', "\r\n") } else { limpo };
 
     // Temporário ao lado (mesmo volume) + rename: nunca fica um `.env` pela metade no disco.
-    let tmp = p.with_file_name(format!("{}.relay-tmp", p.file_name().and_then(|n| n.to_str()).unwrap_or("env")));
+    let tmp = p.with_file_name(format!("{}.tandem-tmp", p.file_name().and_then(|n| n.to_str()).unwrap_or("env")));
     std::fs::write(&tmp, final_.as_bytes()).with_context(|| format!("gravando {rel}"))?;
     if let Err(e) = std::fs::rename(&tmp, &p) {
         let _ = std::fs::remove_file(&tmp);
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(std::fs::read(repo.join(".env")).unwrap(), b"A=1\r\nB=9\r\n");
         assert_eq!(novo.text, "A=1\nB=9\n");
         // Sem temporário esquecido.
-        assert!(!repo.join(".env.relay-tmp").exists());
+        assert!(!repo.join(".env.tandem-tmp").exists());
 
         // Edição concorrente: a modificação esperada não bate mais, então recusa.
         let e = write(&repo, ".env", "A=0\n", c.modified_ms - 5_000).unwrap_err().to_string();

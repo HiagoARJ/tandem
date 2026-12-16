@@ -1,5 +1,5 @@
 /**
- * Motor de temas do Relay — a API do design system.
+ * Motor de temas do Tandem — a API do design system.
  *
  * Responsabilidades:
  * 1. escrever os atributos que o `styles.css` lê no `<html>`
@@ -92,7 +92,7 @@ export const FX: FxDef[] = [
   { id: "off", name: "Desligado", hint: "Fundos sólidos, sem animação — para máquina fraca" },
 ];
 
-const THEME_KEY = "relay.ui";
+const THEME_KEY = "tandem.ui";
 
 function isTheme(v: unknown): v is ThemeId {
   return typeof v === "string" && (THEME_IDS as readonly string[]).includes(v);

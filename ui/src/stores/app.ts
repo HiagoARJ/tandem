@@ -81,13 +81,13 @@ interface AppState {
    fora — reabri-la seria uma aba vazia. Reabrir não inicia o `claude.exe`: o chat só sobe o
    processo no primeiro envio. É conveniência: se o armazenamento falhar, abre sem abas. */
 
-const CHAVE_ABAS = "relay.tabs.v1";
+const CHAVE_ABAS = "tandem.tabs.v1";
 
 /**
  * Janela aberta ao arrastar uma aba para fora (`window_open_tab` no backend): o script de
  * inicialização dela deixa aqui a aba com que ela nasce.
  */
-const janelaExtra = (window as { __RELAY_JANELA__?: { tab: TabKind } }).__RELAY_JANELA__ ?? null;
+const janelaExtra = (window as { __TANDEM_JANELA__?: { tab: TabKind } }).__TANDEM_JANELA__ ?? null;
 /** Esta é uma janela extra (e não a principal)? */
 export const ehJanelaExtra = janelaExtra != null;
 

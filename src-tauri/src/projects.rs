@@ -8,13 +8,13 @@
 //! - Título, fixar e arquivar ficam na tabela `session_ui` do SQLite do app.
 
 use anyhow::Result;
-use relay_core::config::{Account, Config};
-use relay_core::paths::norm;
-use relay_core::sessions::{self, SessionMeta};
-use relay_core::store::Store;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use tandem_core::config::{Account, Config};
+use tandem_core::paths::norm;
+use tandem_core::sessions::{self, SessionMeta};
+use tandem_core::store::Store;
 
 /// Preferências de UI de uma conversa (tabela `session_ui`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

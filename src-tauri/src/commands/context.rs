@@ -17,10 +17,10 @@ use super::sessions::checked_transcript_path;
 use crate::error::{fail, CmdResult};
 use crate::state::{self, blocking};
 use anyhow::Result;
-use relay_core::paths;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+use tandem_core::paths;
 use tauri::{AppHandle, Runtime};
 
 /// Arquivos listados por pasta (os mais recentes).
@@ -200,12 +200,12 @@ mod tests {
 
     #[test]
     fn finds_temp_dir_ignoring_drive_letter_case() {
-        let sid = format!("teste-relay-{}", std::process::id());
-        let slug_maiusculo = paths::encode_project_dir(r"C:\Projeto\Relay Teste");
+        let sid = format!("teste-tandem-{}", std::process::id());
+        let slug_maiusculo = paths::encode_project_dir(r"C:\Projeto\Tandem Teste");
         let dir = temp_root().join(&slug_maiusculo).join(&sid);
         std::fs::create_dir_all(dir.join("scratchpad")).unwrap();
         // O `cwd` com a letra minúscula ainda acha a pasta com a maiúscula.
-        let achada = temp_session_dir(r"c:\Projeto\Relay Teste\", &sid);
+        let achada = temp_session_dir(r"c:\Projeto\Tandem Teste\", &sid);
         let _ = std::fs::remove_dir_all(temp_root().join(&slug_maiusculo));
         assert_eq!(achada.map(|p| p.file_name().unwrap().to_string_lossy().into_owned()), Some(sid));
     }

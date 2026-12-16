@@ -335,7 +335,7 @@ fn user_text_item(uuid: &str, ts: Option<String>, text: &str, images: u32) -> Op
     Some(Item::User { uuid: uuid.into(), ts, html: markdown(t), images })
 }
 
-/// Monta a transcrição a partir das linhas já parseadas (`relay_core::sessions::load_transcript`).
+/// Monta a transcrição a partir das linhas já parseadas (`tandem_core::sessions::load_transcript`).
 /// As linhas de sub-agente (`isSidechain`) ficam de fora: elas têm transcrição própria.
 pub fn build(lines: &[Value]) -> Transcript {
     build_with(lines, false)

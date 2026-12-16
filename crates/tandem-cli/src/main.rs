@@ -1,5 +1,5 @@
-//! `relay`: CLI do Relay. Gerencia contas, copia histórico e mostra consumo.
-//! O app gráfico (Tauri) usa o mesmo `relay-core`.
+//! `tandem`: CLI do Tandem. Gerencia contas, copia histórico e mostra consumo.
+//! O app gráfico (Tauri) usa o mesmo `tandem-core`.
 //!
 //! Sobre os números de consumo: o principal é **tokens novos** (entrada + saída + escrita de
 //! cache), que é o que pesa no plano. Leitura de cache e total processado aparecem ao lado,
@@ -9,18 +9,18 @@
 use anyhow::{bail, Context, Result};
 use chrono::{Local, TimeZone, Utc};
 use clap::{Parser, Subcommand, ValueEnum};
-use relay_core::accounts;
-use relay_core::config::Config;
-use relay_core::metrics::aggregate::{self, Filter, Granularity};
-use relay_core::metrics::attribution::Identities;
-use relay_core::metrics::{diagnose, indexer, limits, reconcile};
-use relay_core::migrate;
-use relay_core::sessions;
-use relay_core::store::Store;
+use tandem_core::accounts;
+use tandem_core::config::Config;
+use tandem_core::metrics::aggregate::{self, Filter, Granularity};
+use tandem_core::metrics::attribution::Identities;
+use tandem_core::metrics::{diagnose, indexer, limits, reconcile};
+use tandem_core::migrate;
+use tandem_core::sessions;
+use tandem_core::store::Store;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "relay", version, about = "Várias contas do Claude Code ao mesmo tempo, uma por projeto")]
+#[command(name = "tandem", version, about = "Várias contas do Claude Code ao mesmo tempo, uma por projeto")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -260,7 +260,7 @@ fn run(cli: Cli) -> Result<()> {
     let mut cfg = Config::load_or_default()?;
     match cli.cmd {
         Cmd::Accounts => {
-            println!("config: {}\n", relay_core::config::config_path().display());
+            println!("config: {}\n", tandem_core::config::config_path().display());
             let store = Store::open_default().ok();
             for a in &cfg.accounts {
                 let s = accounts::status(a);
@@ -298,7 +298,7 @@ fn run(cli: Cli) -> Result<()> {
                         println!("  {l}");
                     }
                 }
-                println!("próximos passos: `relay migrate --to {id} --match <pasta> --shared --plugins` e, se precisar, `relay account login {id}`");
+                println!("próximos passos: `tandem migrate --to {id} --match <pasta> --shared --plugins` e, se precisar, `tandem account login {id}`");
             }
             AccountCmd::Remove { id } => {
                 let dir = cfg.account(&id).map(|a| a.dir());
@@ -329,7 +329,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Migrate { to, prefix, from, shared, plugins, creds_profile, exclude_command, apply, verbose } => {
             let from = cfg.account(from.as_deref().unwrap_or(&cfg.default_account)).context("conta de origem não existe")?.clone();
-            let to_acc = cfg.account(&to).with_context(|| format!("conta '{to}' não existe; crie com `relay account add {to}`"))?.clone();
+            let to_acc = cfg.account(&to).with_context(|| format!("conta '{to}' não existe; crie com `tandem account add {to}`"))?.clone();
             let exclude = if exclude_command.is_empty() { cfg.accounts.iter().map(|a| format!("{}.md", a.id)).collect() } else { exclude_command };
             let opt = migrate::Options { copy_shared: shared, creds_profile, exclude_commands: exclude, install_plugins: plugins };
             let plan = migrate::plan(&from, &to_acc, &prefix, &opt)?;
@@ -361,7 +361,7 @@ fn run(cli: Cli) -> Result<()> {
             for l in migrate::apply(&cfg, &to_acc, &plan, &opt)? {
                 println!("  ✓ {l}");
             }
-            if !cfg.rules.iter().any(|r| relay_core::paths::norm(&r.prefix) == relay_core::paths::norm(&prefix)) {
+            if !cfg.rules.iter().any(|r| tandem_core::paths::norm(&r.prefix) == tandem_core::paths::norm(&prefix)) {
                 cfg.add_rule(&prefix, &to)?;
                 cfg.save()?;
                 println!("regra adicionada: {prefix} -> {to}");
@@ -383,7 +383,7 @@ fn run(cli: Cli) -> Result<()> {
                         }
                     };
                     let owner_ok = m.cwd.as_deref().map_or(true, |c| cfg.account_for(c).id == a.id);
-                    let proj_ok = project.as_deref().map_or(true, |p| m.cwd.as_deref().is_some_and(|c| relay_core::paths::has_prefix(c, p)));
+                    let proj_ok = project.as_deref().map_or(true, |p| m.cwd.as_deref().is_some_and(|c| tandem_core::paths::has_prefix(c, p)));
                     if owner_ok && proj_ok && (m.prompts > 0 || m.assistant_messages > 0) {
                         metas.push(m);
                     }
@@ -409,7 +409,7 @@ fn run(cli: Cli) -> Result<()> {
             let store = Store::open_default()?;
             if full {
                 store.reset_index()?;
-                println!("índice apagado (versão {}): lendo tudo de novo.", relay_core::store::INDEX_VERSION);
+                println!("índice apagado (versão {}): lendo tudo de novo.", tandem_core::store::INDEX_VERSION);
             }
             index_all(&cfg, &store)?;
             let (guessed, total) = indexer::guessed_share(&store)?;
@@ -456,7 +456,7 @@ fn run(cli: Cli) -> Result<()> {
             for a in cfg.accounts.iter().filter(|a| account.as_deref().map_or(true, |x| x == a.id)) {
                 let Some((l, meta)) = limits::effective(&store, a, None)? else {
                     println!("● {}: sem dado de limite (nem cache do CLI nem medição ao vivo)", a.id);
-                    println!("    abra uma conversa nesta conta no app para o Relay captar um `rate_limit_event`\n");
+                    println!("    abra uma conversa nesta conta no app para o Tandem captar um `rate_limit_event`\n");
                     continue;
                 };
                 limits::snapshot(&store, &l)?;

@@ -14,11 +14,11 @@ use crate::git::{self, Branch, Commit, RepoStatus, Worktree};
 use crate::render::escape;
 use crate::state::{self, blocking};
 use anyhow::{bail, Context, Result};
-use relay_core::accounts;
-use relay_core::config::Config;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tandem_core::accounts;
+use tandem_core::config::Config;
 use tauri::{AppHandle, Runtime};
 
 /// Acima disso o diff não é desenhado (um `package-lock.json` regenerado tem dezenas de MB).

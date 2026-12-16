@@ -205,7 +205,7 @@ pre.plain {
    vez, acompanha a troca de tema em tempo real e cobre QUALQUER linguagem (o escopo é do
    TextMate, não do Rust). Os escopos que não estão aqui continuam com a cor do `syntect`.
 
-   Cascata: o `syntect` publica tudo dentro da camada `@layer relay-syntax` (vem assim do
+   Cascata: o `syntect` publica tudo dentro da camada `@layer tandem-syntax` (vem assim do
    `render.rs`), e as regras daqui ficam FORA de camada. Regra fora de camada ganha de regra em
    camada por mais específica que a de dentro seja, então não há conta de peso de seletor para
    fazer — e escopo novo do `syntect`, que pode ter 4 ou 5 átomos, não volta a vencer o tema.

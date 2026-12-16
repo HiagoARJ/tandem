@@ -9,13 +9,13 @@
 //! copiada para uma pasta temporária) e confere o somatório contra o `cost-state` que o
 //! próprio CLI gravou. Se a máquina não tiver as pastas do Claude Code, ele é ignorado.
 
-use relay_core::config::{Account, Config};
-use relay_core::metrics::aggregate::{self, Filter, Granularity};
-use relay_core::metrics::attribution::{Identities, Via};
-use relay_core::metrics::limits::Anchor;
-use relay_core::metrics::pricing::Pricing;
-use relay_core::metrics::{diagnose, indexer, reconcile};
-use relay_core::store::Store;
+use tandem_core::config::{Account, Config};
+use tandem_core::metrics::aggregate::{self, Filter, Granularity};
+use tandem_core::metrics::attribution::{Identities, Via};
+use tandem_core::metrics::limits::Anchor;
+use tandem_core::metrics::pricing::Pricing;
+use tandem_core::metrics::{diagnose, indexer, reconcile};
+use tandem_core::store::Store;
 use std::path::{Path, PathBuf};
 
 const P_ACC: &str = "58488244-pessoal";
@@ -24,7 +24,7 @@ const A_ACC: &str = "97f61462-trabalho";
 const A_ORG: &str = "org-trabalho";
 
 fn ids() -> Identities {
-    use relay_core::accounts::Identity;
+    use tandem_core::accounts::Identity;
     Identities {
         list: vec![
             (
@@ -291,7 +291,7 @@ fn blocks_anchored_from_transcript_limit_message() {
 
     let ids = ids();
     let resolve = |acct: &str, org: &str, folder: &str| -> String { ids.account_of(acct, org).map(String::from).unwrap_or_else(|| folder.into()) };
-    let anchors: Vec<Anchor> = relay_core::metrics::limits::window_anchors(&store, "five_hour", &resolve).unwrap();
+    let anchors: Vec<Anchor> = tandem_core::metrics::limits::window_anchors(&store, "five_hour", &resolve).unwrap();
     assert_eq!(anchors.len(), 1);
     assert_eq!(anchors[0].account, "pessoal");
     assert_eq!(anchors[0].resets_at, reset.timestamp());
@@ -353,7 +353,7 @@ fn reconciliation_from_transcript_windows() {
 // Amostra das transcrições reais desta máquina (só leitura)
 
 fn real_roots() -> Vec<PathBuf> {
-    let home = relay_core::paths::home();
+    let home = tandem_core::paths::home();
     [home.join(".claude"), home.join(".claude-trabalho")].into_iter().filter(|d| d.join("projects").is_dir()).collect()
 }
 
@@ -362,7 +362,7 @@ fn real_roots() -> Vec<PathBuf> {
 ///
 /// A conferência é feita na **leitura de cache**: é o campo em que as duas contagens batem
 /// (ver `metrics::diagnose`). Tokens novos divergem por construção, porque o `cost-state` é
-/// um acumulador do CLI e a soma do Relay é chamada por chamada.
+/// um acumulador do CLI e a soma do Tandem é chamada por chamada.
 #[test]
 fn real_transcripts_match_cost_state_on_cache_read() {
     let roots = real_roots();

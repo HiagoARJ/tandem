@@ -33,10 +33,10 @@
 
 use crate::error::{fail, CmdResult};
 use crate::state;
-use relay_core::config::UiPrefs;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use tandem_core::config::UiPrefs;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Material aplicado na janela, como a interface o enxerga (atributo `data-backdrop` no `<html>`).
@@ -185,7 +185,7 @@ fn reapply_one<R: Runtime>(w: &WebviewWindow<R>, prefs: &UiPrefs) -> String {
     // novo. Só o `tahoe` segue o sistema; os outros ficam fixos no claro ou no escuro.
     let fixo = if prefs.theme == "tahoe" {
         None
-    } else if relay_core::config::LIGHT_THEMES.contains(&prefs.theme.as_str()) {
+    } else if tandem_core::config::LIGHT_THEMES.contains(&prefs.theme.as_str()) {
         Some(tauri::Theme::Light)
     } else {
         Some(tauri::Theme::Dark)
@@ -215,7 +215,7 @@ fn view<R: Runtime>(w: &WebviewWindow<R>, prefs: UiPrefs, backdrop: String) -> U
 // Várias janelas
 // ---------------------------------------------------------------------------------------------
 
-/// Número da próxima janela extra (`relay-1`, `relay-2`...). O prefixo está nas permissões
+/// Número da próxima janela extra (`tandem-1`, `tandem-2`...). O prefixo está nas permissões
 /// (`capabilities/default.json`).
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
 
@@ -245,16 +245,16 @@ fn track<R: Runtime>(w: &WebviewWindow<R>) {
 
 /// Abre uma janela nova com a aba `tab` (o `TabKind` da interface), na posição da tela onde a
 /// aba foi solta. A aba chega à interface por um script que roda antes dela
-/// (`window.__RELAY_JANELA__`), lido pelo `stores/app.ts`.
+/// (`window.__TANDEM_JANELA__`), lido pelo `stores/app.ts`.
 ///
 /// `async` de propósito: criar janela num comando síncrono trava no Windows (o comando roda na
 /// thread da interface, que é a mesma que a janela nova precisa para nascer).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn window_open_tab<R: Runtime>(app: AppHandle<R>, tab: serde_json::Value, x: f64, y: f64, width: f64, height: f64) -> CmdResult<String> {
-    let label = format!("relay-{}", NEXT_WINDOW.fetch_add(1, Ordering::SeqCst));
-    let init = format!("window.__RELAY_JANELA__ = {};", serde_json::json!({ "tab": tab }));
+    let label = format!("tandem-{}", NEXT_WINDOW.fetch_add(1, Ordering::SeqCst));
+    let init = format!("window.__TANDEM_JANELA__ = {};", serde_json::json!({ "tab": tab }));
     let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-        .title("Relay")
+        .title("Tandem")
         .inner_size(width.max(820.0), height.max(520.0))
         .min_inner_size(820.0, 520.0)
         .position(x, y)
@@ -299,7 +299,7 @@ pub fn set_ui_prefs<R: Runtime>(
     effects: Option<String>,
 ) -> CmdResult<UiPrefsView> {
     let prefs = {
-        let st = app.state::<Mutex<relay_core::config::Config>>();
+        let st = app.state::<Mutex<tandem_core::config::Config>>();
         let mut guard = state::lock(&st);
         let mut next = guard.clone();
         if let Some(t) = theme.as_deref().map(str::trim).filter(|t| !t.is_empty()) {

@@ -1,4 +1,4 @@
-//! Visualizador de arquivos: abre numa aba do Relay o que o painel "Arquivos" lista (o que o
+//! Visualizador de arquivos: abre numa aba do Tandem o que o painel "Arquivos" lista (o que o
 //! Claude Code gera durante a conversa), como o Office Viewer do VS Code.
 //!
 //! O tipo sai da extensão (e do cabeçalho, no SQLite); cada tipo vem no formato que a tela usa:

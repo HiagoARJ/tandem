@@ -4,7 +4,7 @@
 //!
 //! ## Atribuição resolvida na consulta, não na indexação
 //! O banco guarda **o que a transcrição disse** (`own_acct`, `own_org`, `via`). Quem é a conta
-//! do Relay dona disso é decidido aqui, a cada consulta:
+//! do Tandem dona disso é decidido aqui, a cada consulta:
 //!
 //! - identidade declarada → a conta configurada com aquela identidade (conta + organização);
 //! - nada declarado (`via = folder`) → a regra de pasta atual (uso **estimado**).
@@ -266,7 +266,7 @@ pub struct IdentityRow {
     pub organization_uuid: String,
     /// E-mail e organização, quando a conta está configurada.
     pub label: String,
-    /// Conta do Relay a que foi atribuída.
+    /// Conta do Tandem a que foi atribuída.
     pub account: String,
     pub declared: bool,
 }

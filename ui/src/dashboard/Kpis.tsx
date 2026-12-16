@@ -414,7 +414,7 @@ export function AveragesPanel({
  * Quanto do número é fato e quanto é palpite.
  *
  * O índice guarda **o que a transcrição disse** (`own_acct`, `own_org`, `via`); a conta dona é
- * decidida na consulta. Quando a transcrição não diz de quem é (`via = folder`), o Relay chuta
+ * decidida na consulta. Quando a transcrição não diz de quem é (`via = folder`), o Tandem chuta
  * pela regra de pasta. Esse chute é uma estimativa, e a tela precisa falar isso em voz alta:
  * `declared_ratio < 1` significa que parte do número que está na tela pode estar na conta errada.
  *
@@ -630,7 +630,7 @@ export function CostPanel({ r }: { r: Report }) {
  *
  * Serve para o caso que motivou o campo: **uma conversa pode ter trocado de organização no
  * meio**. Aí o uso daquela conversa não é todo da mesma identidade, e só olhando os totais por
- * conta do Relay isso ficaria invisível.
+ * conta do Tandem isso ficaria invisível.
  */
 export function IdentityPanel({ r, nameOf }: { r: Report; nameOf: (a: string) => string }) {
   if (!r.by_identity.length) return null;

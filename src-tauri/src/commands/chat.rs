@@ -1,4 +1,4 @@
-//! Chat ao vivo (Fases 3 a 5): um processo `claude.exe` (via `relay_core::engine`) por aba.
+//! Chat ao vivo (Fases 3 a 5): um processo `claude.exe` (via `tandem_core::engine`) por aba.
 //!
 //! ## Estado
 //! [`Chats`] (gerenciado pelo Tauri) guarda as sessões vivas por `tab_id` (string criada pela UI,
@@ -28,17 +28,17 @@ use crate::error::{fail, CmdResult};
 use crate::render::{escape, markdown};
 use crate::state::{self, blocking};
 use crate::transcript::{self, Item, Transcript};
-use relay_core::config::{Account, Config};
-use relay_core::engine::{
-    self, EngineEvent, EngineHandle, ImageInput, InitializeResponse, PermissionDecision, PermissionMode, PermissionRequest, ResultInfo, SpawnOptions,
-};
-use relay_core::paths;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tandem_core::config::{Account, Config};
+use tandem_core::engine::{
+    self, EngineEvent, EngineHandle, ImageInput, InitializeResponse, PermissionDecision, PermissionMode, PermissionRequest, ResultInfo, SpawnOptions,
+};
+use tandem_core::paths;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub use agents::AgentsMap;
@@ -554,7 +554,7 @@ fn find_session_file(acc: &Account, cwd: &str, session_id: &str) -> Option<PathB
 /// `permissions.disableBypassPermissionsMode = "disable"`, como no CLI.)
 fn bypass_allowed(acc: &Account) -> bool {
     let p = acc.dir().join("settings.json");
-    let Ok(v) = relay_core::accounts::read_json(&p) else { return true };
+    let Ok(v) = tandem_core::accounts::read_json(&p) else { return true };
     v.pointer("/permissions/disableBypassPermissionsMode").and_then(Value::as_str) != Some("disable")
 }
 
@@ -753,7 +753,7 @@ impl<R: Runtime> Pump<R> {
                             parent: parent.clone(),
                             kind: "text".into(),
                             name: None,
-                            text: relay_core::sessions::truncate(t, 160),
+                            text: tandem_core::sessions::truncate(t, 160),
                             is_error: false,
                         });
                     }
@@ -766,7 +766,7 @@ impl<R: Runtime> Pump<R> {
                         parent: parent.clone(),
                         kind: "tool".into(),
                         name: Some(name),
-                        text: relay_core::sessions::truncate(&resumo, 120),
+                        text: tandem_core::sessions::truncate(&resumo, 120),
                         is_error: false,
                     });
                 }
@@ -791,7 +791,7 @@ impl<R: Runtime> Pump<R> {
                 parent: parent.clone(),
                 kind: "tool_result".into(),
                 name: None,
-                text: relay_core::sessions::truncate(texto.trim(), 120),
+                text: tandem_core::sessions::truncate(texto.trim(), 120),
                 is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
             });
         }
@@ -818,7 +818,7 @@ impl<R: Runtime> Pump<R> {
             self.emit(ChatEvent::Notice { level: "error".into(), text: view.errors.join("\n") });
         }
         self.emit(ChatEvent::Result(view));
-        attention(&self.app, &self.live, "done", r.result.as_deref().map(|t| relay_core::sessions::truncate(t, 140)));
+        attention(&self.app, &self.live, "done", r.result.as_deref().map(|t| tandem_core::sessions::truncate(t, 140)));
     }
 
     fn handle(&mut self, ev: EngineEvent) {
@@ -951,7 +951,7 @@ pub async fn chat_start<R: Runtime>(
         billing_expires_ms = Some(expira);
         // Sem a identidade de quem paga, o painel de Consumo contaria esse uso para a dona da
         // pasta. Melhor recusar do que contar errado em silêncio.
-        let id = relay_core::accounts::read_json(&other.global_json()).ok().as_ref().and_then(relay_core::accounts::identity_from_oauth);
+        let id = tandem_core::accounts::read_json(&other.global_json()).ok().as_ref().and_then(tandem_core::accounts::identity_from_oauth);
         let (Some(acct), Some(org)) = (id.as_ref().and_then(|i| i.account_uuid.clone()), id.and_then(|i| i.organization_uuid)) else {
             return Err(fail(format!("não achei a identidade da conta '{}' (oauthAccount). Refaça o login dela em Contas.", other.name)));
         };
@@ -1080,14 +1080,14 @@ const BORROW_MIN_MS: i64 = 5 * 60_000;
 /// Só o token de ACESSO, nunca o de renovação. O CLI o recebe por `CLAUDE_CODE_OAUTH_TOKEN`,
 /// usa e não grava em lugar nenhum: a pasta dona da conversa continua com o próprio login, e
 /// cada pasta segue renovando o seu. Duas pastas girando o mesmo refresh token deslogariam
-/// uma delas — por isso o Relay nunca renova por conta própria.
+/// uma delas — por isso o Tandem nunca renova por conta própria.
 ///
 /// O custo: o token emprestado vale o que ainda resta dele (cerca de horas). Quando expira, a
 /// conversa precisa ser reiniciada, e o reinício relê a credencial já renovada pela conta dona.
 fn borrowed_token(acc: &Account) -> CmdResult<(String, i64)> {
     let p = acc.dir().join(".credentials.json");
     let sem_login = || fail(format!("a conta '{}' não tem login nesta máquina. Faça login nela em Contas e tente de novo.", acc.name));
-    let v = relay_core::accounts::read_json(&p).map_err(|_| sem_login())?;
+    let v = tandem_core::accounts::read_json(&p).map_err(|_| sem_login())?;
     let o = v.get("claudeAiOauth").ok_or_else(sem_login)?;
     let token = s(o, "accessToken").filter(|t| !t.is_empty()).ok_or_else(sem_login)?;
     let expira = o.get("expiresAt").and_then(Value::as_i64).unwrap_or(0);
@@ -1123,7 +1123,7 @@ pub async fn chat_send<R: Runtime>(app: AppHandle<R>, tab_id: String, text: Stri
         let mut st = state::lock(&live.st);
         st.busy = true;
         if st.title.is_none() && !text.trim().is_empty() {
-            st.title = Some(relay_core::sessions::truncate(&text, 80));
+            st.title = Some(tandem_core::sessions::truncate(&text, 80));
         }
     }
     let ts = Some(now_iso());
@@ -1365,7 +1365,7 @@ pub async fn chat_history<R: Runtime>(app: AppHandle<R>, path: String) -> CmdRes
     blocking(move || {
         let cfg = state::config(&app);
         let p = checked_session_path(&cfg, &path)?;
-        let lines = relay_core::sessions::load_transcript(&p)?;
+        let lines = tandem_core::sessions::load_transcript(&p)?;
         let mut t = transcript::build(&lines);
         // tool_use_id -> (entrada, toolUseResult).
         let mut inputs: HashMap<String, Value> = HashMap::new();
@@ -1489,7 +1489,7 @@ pub async fn chat_message_images<R: Runtime>(
         if uuid.is_none() && tool_use_id.is_none() {
             anyhow::bail!("sem uuid nem tool_use_id: não dá para achar as imagens");
         }
-        let lines = relay_core::sessions::load_transcript(&p)?;
+        let lines = tandem_core::sessions::load_transcript(&p)?;
         let mut out = vec![];
 
         // (3) Resultado de ferramenta: acha a linha que traz este `tool_use_id`.

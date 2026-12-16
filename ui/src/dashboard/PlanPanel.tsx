@@ -7,7 +7,7 @@
  * ===== POR QUE A RESPOSTA TEM MARGEM =====
  *
  * O plano não é medido em tokens. Não existe conversão exata, e qualquer número cravado aqui
- * seria invenção. O que o backend faz é **estimar** a taxa, cruzando duas coisas que o Relay já
+ * seria invenção. O que o backend faz é **estimar** a taxa, cruzando duas coisas que o Tandem já
  * tem: o quanto a janela andou (diferença de `utilization` entre duas medições da mesma janela, e
  * as janelas que bateram 100%) e os tokens novos do mesmo intervalo, por modelo. Com vários
  * intervalos monta um sistema `Δ% = Σ taxa_modelo × Mtok_modelo` e resolve por mínimos quadrados

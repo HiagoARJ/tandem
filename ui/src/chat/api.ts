@@ -12,7 +12,7 @@
  * 2. **CSS do realce de código.** O `syntect` manda o CSS por comando (`syntax_css`), e ele
  *    precisa estar no documento para `pre.code` sair colorido. [`ensureSyntaxCss`] injeta uma
  *    única `<style>` no `<head>`, uma vez por processo. O CSS chega pronto para este motor de
- *    temas: escopado em `data-mode` e dentro da camada `relay-syntax`, que o `chat.css` vence.
+ *    temas: escopado em `data-mode` e dentro da camada `tandem-syntax`, que o `chat.css` vence.
  */
 
 import { invoke, listen } from "../lib/tauri";
@@ -50,7 +50,7 @@ export function unsubscribe(tabId: string): void {
    CSS do realce de código
    ============================================================================================= */
 
-const SYNTAX_STYLE_ID = "relay-syntax-css";
+const SYNTAX_STYLE_ID = "tandem-syntax-css";
 let syntaxPedido = false;
 
 /**

@@ -1,12 +1,12 @@
 //! Testes de integração contra o CLI real (`claude.exe`). Gastam o plano da conta pessoal,
-//! então ficam `#[ignore]`: rode com `cargo test -p relay-core --test engine_live -- --ignored --test-threads=1`.
+//! então ficam `#[ignore]`: rode com `cargo test -p tandem-core --test engine_live -- --ignored --test-threads=1`.
 //!
 //! Regras: só a conta pessoal (sem `CLAUDE_CONFIG_DIR`), modelo Haiku, prompts mínimos,
 //! `cwd` numa pasta temporária vazia. Cada teste grava o tráfego em `tests/fixtures/<nome>.jsonl`,
 //! que os testes não ignorados (`engine_fixtures.rs`) reproduzem sem gastar tokens.
 
-use relay_core::config::Config;
-use relay_core::engine::{self, EngineEvent, EngineHandle, PermissionDecision, PermissionMode, SpawnOptions};
+use tandem_core::config::Config;
+use tandem_core::engine::{self, EngineEvent, EngineHandle, PermissionDecision, PermissionMode, SpawnOptions};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;

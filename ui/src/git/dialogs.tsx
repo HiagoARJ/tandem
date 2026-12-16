@@ -553,8 +553,8 @@ export function WorktreeDialog({ repo, onClose }: { repo: RepoStatus | null; onC
         >
           <h3 className="text-sm font-semibold text-fg">Nova worktree</h3>
           <Field label="Branch" hint={jaExiste ? "A branch já existe: a worktree vai usá-la." : nova ? `Branch nova, a partir de ${repo.branch ?? "HEAD"}.` : "Escolha uma branch que exista."}>
-            <TextInput value={branch} onChange={(e) => setBranch(e.target.value)} list="relay-wt-branches" placeholder="feat/minha-branch" className="h-8 font-mono text-sm" />
-            <datalist id="relay-wt-branches">
+            <TextInput value={branch} onChange={(e) => setBranch(e.target.value)} list="tandem-wt-branches" placeholder="feat/minha-branch" className="h-8 font-mono text-sm" />
+            <datalist id="tandem-wt-branches">
               {locais.map((b) => (
                 <option key={b.name} value={b.name} />
               ))}

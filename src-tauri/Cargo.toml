@@ -1,12 +1,12 @@
 [package]
-name = "relay-app"
-description = "Relay: várias contas do Claude Code ao mesmo tempo (app gráfico)"
+name = "tandem-app"
+description = "Tandem: várias contas do Claude Code ao mesmo tempo (app gráfico)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "relay-app"
+name = "tandem-app"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
-relay-core = { path = "../crates/relay-core" }
+tandem-core = { path = "../crates/tandem-core" }
 notify = "8"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rusqlite.workspace = true

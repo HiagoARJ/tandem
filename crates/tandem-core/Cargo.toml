@@ -1,5 +1,5 @@
 [package]
-name = "relay-core"
+name = "tandem-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,7 +17,7 @@ tokio = { version = "1", features = ["process", "io-util", "sync", "macros", "rt
 
 # CLI falso que reproduz as fixtures gravadas (usado só pelos testes em `tests/engine_fixtures.rs`).
 [[bin]]
-name = "relay-fake-claude"
+name = "tandem-fake-claude"
 path = "tests/support/fake_claude.rs"
 test = false
 doc = false

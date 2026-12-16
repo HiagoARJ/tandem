@@ -1,4 +1,4 @@
-//! Configuração do app: `%APPDATA%\Relay\config.toml`.
+//! Configuração do app: `%APPDATA%\Tandem\config.toml`.
 //! Lista de N contas, regras pasta -> conta e overrides por projeto.
 
 use crate::paths::{self, expand_home, has_prefix, norm};
@@ -221,18 +221,28 @@ impl Default for Config {
     }
 }
 
-/// Pasta de dados do app (`%APPDATA%\Relay`). `RELAY_HOME` sobrescreve (testes).
-/// Na primeira execução depois do rename, herda a pasta antiga (`ClaudeDuo`), se existir.
+/// Pasta de dados do app (`%APPDATA%\Tandem`). `TANDEM_HOME` sobrescreve (testes).
+/// Na primeira execução depois de uma troca de nome, herda a pasta antiga ([`LEGACY_DIRS`]).
 pub fn app_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("RELAY_HOME") {
+    if let Ok(p) = std::env::var("TANDEM_HOME") {
         return PathBuf::from(p);
     }
-    let base = dirs::config_dir().unwrap_or_else(paths::home);
-    let dir = base.join("Relay");
+    app_dir_in(&dirs::config_dir().unwrap_or_else(paths::home))
+}
+
+/// Nomes que o app já teve, do mais novo para o mais velho, e se a pasta antiga é MOVIDA.
+///
+/// `Relay` é copiada e fica onde está: o app com o nome antigo pode continuar instalado ao lado
+/// do Tandem, e movê-la o deixaria sem configuração. `ClaudeDuo` é de antes dos instaladores e
+/// segue sendo movida, como sempre foi.
+const LEGACY_DIRS: &[(&str, bool)] = &[("Relay", false), ("ClaudeDuo", true)];
+
+/// A pasta de dados dentro de `base`, herdando a de um nome antigo na primeira execução.
+fn app_dir_in(base: &Path) -> PathBuf {
+    let dir = base.join("Tandem");
     if !dir.exists() {
-        let legacy = base.join("ClaudeDuo");
-        if legacy.is_dir() {
-            if let Err(e) = adopt_legacy_dir(&legacy, &dir) {
+        if let Some((legacy, mover)) = LEGACY_DIRS.iter().map(|(n, m)| (base.join(n), *m)).find(|(p, _)| p.is_dir()) {
+            if let Err(e) = adopt_legacy_dir(&legacy, &dir, mover) {
                 eprintln!("aviso: não deu para herdar {}: {e}", legacy.display());
                 return legacy;
             }
@@ -241,10 +251,10 @@ pub fn app_dir() -> PathBuf {
     dir
 }
 
-/// Move a pasta antiga para a nova. Se o `rename` falhar (ex.: volumes diferentes),
-/// copia os arquivos e deixa a original intacta como backup.
-fn adopt_legacy_dir(legacy: &Path, dir: &Path) -> std::io::Result<()> {
-    if std::fs::rename(legacy, dir).is_ok() {
+/// Traz a pasta antiga para a nova. Com `mover`, tenta o `rename`; sem ele, ou se o `rename`
+/// falhar (ex.: volumes diferentes), copia os arquivos e deixa a original intacta como backup.
+fn adopt_legacy_dir(legacy: &Path, dir: &Path, mover: bool) -> std::io::Result<()> {
+    if mover && std::fs::rename(legacy, dir).is_ok() {
         return Ok(());
     }
     std::fs::create_dir_all(dir)?;
@@ -568,27 +578,46 @@ config_dir = \"~/.claude\"
         assert_eq!(Config::load(&legacy).unwrap().ui, UiPrefs::default());
     }
 
-    /// Herança da pasta antiga (`ClaudeDuo` -> `Relay`) depois do rename do app.
+    /// Herança da pasta antiga (`ClaudeDuo` -> `Tandem`) depois do rename do app.
     #[test]
     fn adopts_legacy_app_dir() {
         let base = tempfile::tempdir().unwrap();
-        let (legacy, dir) = (base.path().join("ClaudeDuo"), base.path().join("Relay"));
+        let (legacy, dir) = (base.path().join("ClaudeDuo"), base.path().join("Tandem"));
         std::fs::create_dir_all(&legacy).unwrap();
         std::fs::write(legacy.join("config.toml"), "default_account = \"pessoal\"\n").unwrap();
         std::fs::write(legacy.join("state.db"), "x").unwrap();
 
-        adopt_legacy_dir(&legacy, &dir).unwrap();
+        adopt_legacy_dir(&legacy, &dir, true).unwrap();
         assert!(dir.join("config.toml").is_file() && dir.join("state.db").is_file());
         assert!(std::fs::read_to_string(dir.join("config.toml")).unwrap().contains("pessoal"));
 
         // Com o destino já existente, não sobrescreve o que estiver lá.
         let base2 = tempfile::tempdir().unwrap();
-        let (legacy2, dir2) = (base2.path().join("ClaudeDuo"), base2.path().join("Relay"));
+        let (legacy2, dir2) = (base2.path().join("ClaudeDuo"), base2.path().join("Tandem"));
         std::fs::create_dir_all(&legacy2).unwrap();
         std::fs::create_dir_all(&dir2).unwrap();
         std::fs::write(legacy2.join("config.toml"), "antigo").unwrap();
         std::fs::write(dir2.join("config.toml"), "novo").unwrap();
-        adopt_legacy_dir(&legacy2, &dir2).unwrap();
+        adopt_legacy_dir(&legacy2, &dir2, true).unwrap();
         assert_eq!(std::fs::read_to_string(dir2.join("config.toml")).unwrap(), "novo");
+    }
+
+    /// `Relay` -> `Tandem`: a pasta do nome anterior é COPIADA (o app antigo pode continuar
+    /// instalado) e ganha da `ClaudeDuo`, que é mais velha.
+    #[test]
+    fn inherits_relay_dir_by_copy() {
+        let base = tempfile::tempdir().unwrap();
+        for (nome, conta) in [("Relay", "do-relay"), ("ClaudeDuo", "do-duo")] {
+            std::fs::create_dir_all(base.path().join(nome)).unwrap();
+            std::fs::write(base.path().join(nome).join("config.toml"), format!("default_account = \"{conta}\"\n")).unwrap();
+        }
+        let dir = app_dir_in(base.path());
+        assert_eq!(dir, base.path().join("Tandem"));
+        assert!(std::fs::read_to_string(dir.join("config.toml")).unwrap().contains("do-relay"));
+        assert!(base.path().join("Relay").join("config.toml").is_file(), "a pasta do Relay fica como estava");
+
+        // Segunda execução: a pasta nova já existe e não é sobrescrita.
+        std::fs::write(dir.join("config.toml"), "mudou").unwrap();
+        assert_eq!(std::fs::read_to_string(app_dir_in(base.path()).join("config.toml")).unwrap(), "mudou");
     }
 }
