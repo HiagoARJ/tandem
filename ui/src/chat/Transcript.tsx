@@ -32,8 +32,9 @@
  */
 
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, ChevronRight, CircleCheck, CircleX, Clock, ExternalLink, Image as ImageIcon, Loader2, MessageSquare, TriangleAlert } from "lucide-react";
+import { Bot, Check, ChevronRight, CircleCheck, CircleX, Clock, Copy, ExternalLink, Image as ImageIcon, Loader2, MessageSquare, TriangleAlert } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { cn } from "../lib/cn";
 import { fullTime, relTime } from "../lib/format";
 import { collapseVariants, reflow, rowVariants, slide, snappy, stagger, tap } from "../lib/motion";
@@ -156,7 +157,7 @@ function Disclosure({
   className?: string;
 }) {
   return (
-    <div className={cn("overflow-hidden rounded-lg border bg-surface-2", tone === "error" ? "border-danger-text/40" : "border-line", className)}>
+    <div className={cn("ui-card overflow-hidden rounded-lg border bg-surface-2", tone === "error" ? "border-danger-text/40" : "border-line", className)}>
       <div className="flex min-w-0 items-center">
         <motion.button
           type="button"
@@ -275,6 +276,64 @@ function MessageImages({
 }
 
 /* =============================================================================================
+   Copiar
+   ============================================================================================= */
+
+/**
+ * Texto puro de um HTML do backend, como o usuário espera colar: o conteúdo dos blocos de código
+ * (sem a faixa da linguagem, que é `::before` e não entra no texto) e, num diff, sem a coluna de
+ * números de linha.
+ */
+function textoDoHtml(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("td.ln").forEach((e) => e.remove());
+  const blocos = [...doc.querySelectorAll("pre")];
+  const texto = blocos.length ? blocos.map((b) => b.textContent ?? "").join("\n\n") : (doc.body.textContent ?? "");
+  return texto.replace(/\s+$/, "");
+}
+
+/** Botão "copiar" que vira "copiado" por um instante. `texto` só é montado no clique. */
+function Copiar({ texto, rotulo, className }: { texto: () => string; rotulo: string; className?: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={rotulo}
+      title={rotulo}
+      onClick={(e) => {
+        e.stopPropagation();
+        const t = texto();
+        const feito = () => {
+          setOk(true);
+          window.setTimeout(() => setOk(false), 1400);
+        };
+        // A API de área de transferência recusa com a janela sem foco; o `execCommand` antigo
+        // ainda copia nesse caso.
+        navigator.clipboard.writeText(t).then(feito, () => {
+          const area = document.createElement("textarea");
+          area.value = t;
+          area.style.cssText = "position:fixed;opacity:0";
+          document.body.appendChild(area);
+          area.select();
+          const copiou = document.execCommand("copy");
+          area.remove();
+          if (copiou) feito();
+          else toast.error("Não deu para copiar");
+        });
+      }}
+      className={cn(
+        "flex h-[18px] cursor-pointer items-center gap-1 rounded-xs px-1.5 text-2xs tracking-wide uppercase transition-colors hover:bg-row-hover hover:text-fg",
+        ok ? "text-ok-text" : "text-muted",
+        className,
+      )}
+    >
+      {ok ? <Check size={11} aria-hidden /> : <Copy size={11} aria-hidden />}
+      {ok ? "copiado" : "copiar"}
+    </button>
+  );
+}
+
+/* =============================================================================================
    Saída da ferramenta
    ============================================================================================= */
 
@@ -302,7 +361,11 @@ function ToolOutput({ r, toolUseId, readOnly }: { r: ToolResult; toolUseId: stri
             <span className="text-muted">· saída de modelo, não é mensagem sua</span>
           </div>
         ) : (
-          <div className={cn("text-2xs tracking-wide uppercase", r.is_error ? "text-danger-text" : "text-muted")}>{r.is_error ? "erro" : "resultado"}</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className={cn("text-2xs tracking-wide uppercase", r.is_error ? "text-danger-text" : "text-muted")}>{r.is_error ? "erro" : "resultado"}</div>
+            {/* Copia a saída INTEIRA, mesmo cortada no "ver mais". */}
+            <Copiar texto={() => textoDoHtml(r.html)} rotulo={r.is_error ? "Copiar o erro" : "Copiar o resultado"} />
+          </div>
         ))}
       {temTexto && (
         <div className="relative">
@@ -571,7 +634,14 @@ function ToolCard({ item, readOnly }: { item: Extract<Item, { kind: "tool" }>; r
               {verEntrada && <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />}
             </>
           ) : (
-            <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />
+            <div className="relative min-w-0">
+              <div className="tool-html min-w-0" dangerouslySetInnerHTML={{ __html: input_html }} />
+              {/* Comando (Bash, PowerShell...): copiar fica na faixa da linguagem, à direita. A
+                  faixa é `sticky`, então o botão fica por cima dela no mesmo lugar. */}
+              {input_html.includes('<pre class="code"') && (
+                <Copiar texto={() => textoDoHtml(input_html)} rotulo="Copiar o comando" className="absolute top-[8px] right-2 z-[2] bg-surface-2" />
+              )}
+            </div>
           ))}
         {temSubagenteVivo && !result && <SubagentLive id={id} />}
         {meus.length > 1 && <SubagentLinks lista={meus} />}

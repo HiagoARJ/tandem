@@ -323,7 +323,7 @@ export interface LoginFinished {
    Preferências visuais (`get_ui_prefs`, `set_ui_prefs`, `refresh_window_glass`)
    ============================================================================================= */
 
-export const THEME_IDS = ["aurora", "tahoe", "sunset", "ocean", "forest", "mono"] as const;
+export const THEME_IDS = ["aurora", "tahoe", "sunset", "ocean", "forest", "mono", "constellation", "liquid", "boreal", "ferrugem", "terminal", "bento", "brutal", "synthwave", "papel", "abissal", "holo", "argila", "noir", "musgo", "blueprint", "deco", "gelo", "pixel", "memphis", "relevo", "cosmos", "mesh", "sakura", "turbo", "suico", "lousa"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
 export const FX_LEVELS = ["full", "subtle", "off"] as const;
@@ -379,7 +379,12 @@ export type TabKind =
    * Editor de um arquivo `.env` (`ui/src/git/Env.tsx`). A aba guarda só ONDE o arquivo está;
    * o conteúdo é segredo e nunca entra aqui (isto vai para o `localStorage` ao lembrar as abas).
    */
-  | { kind: "env"; repo: string; path: string };
+  | { kind: "env"; repo: string; path: string }
+  /**
+   * Visualizador de um arquivo gerado na conversa (`ui/src/viewer/FilePage.tsx`): markdown,
+   * HTML, imagem, docx, planilha, SQLite, CSV, texto. Só o caminho; o conteúdo é relido.
+   */
+  | { kind: "file"; path: string; name: string };
 
 export interface Tab {
   id: number;
@@ -411,5 +416,6 @@ export function sameTab(a: TabKind, b: TabKind): boolean {
   if (a.kind === "subagent" && b.kind === "subagent") return sameFile(a.ref.path, b.ref.path);
   if (a.kind === "agents" && b.kind === "agents") return sameSession(a.target, b.target);
   if (a.kind === "env" && b.kind === "env") return sameFile(a.repo, b.repo) && a.path === b.path;
+  if (a.kind === "file" && b.kind === "file") return sameFile(a.path, b.path);
   return true; // `usage` e `accounts` são únicas.
 }

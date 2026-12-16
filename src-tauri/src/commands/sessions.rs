@@ -27,7 +27,7 @@ pub async fn list_projects<R: Runtime>(app: AppHandle<R>, account: Option<String
 }
 
 /// Garante que o caminho é um `.jsonl` dentro de `projects/` de alguma conta configurada.
-fn checked_transcript_path<R: Runtime>(app: &AppHandle<R>, path: &str) -> anyhow::Result<PathBuf> {
+pub(crate) fn checked_transcript_path<R: Runtime>(app: &AppHandle<R>, path: &str) -> anyhow::Result<PathBuf> {
     let p = PathBuf::from(path);
     let cfg = state::config(app);
     let inside = cfg.accounts.iter().any(|a| paths::has_prefix(path, &a.projects_dir().to_string_lossy()));

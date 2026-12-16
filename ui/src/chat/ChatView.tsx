@@ -26,10 +26,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowRightLeft, Bot, Check, ChevronDown, Folder, Hash, MessageSquare, Network, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../lib/cn";
-import { listen, events } from "../lib/tauri";
+import { api, listen, events } from "../lib/tauri";
 import { hasLogin, touches, type SessionRef, type SessionsChanged } from "../lib/types";
 import { pop, rowVariants, slide, viewVariants } from "../lib/motion";
-import { useApp } from "../stores/app";
+import { fail, useApp } from "../stores/app";
 import { Badge, Dot } from "../components/Badge";
 import { Button, IconButton } from "../components/Button";
 import { Menu, type MenuEntry } from "../components/Menu";
@@ -37,6 +37,7 @@ import { EmptyState } from "../components/Glass";
 import { Segmented } from "../components/controls";
 import { Tooltip } from "../components/Tooltip";
 import { Composer, focusComposer } from "./Composer";
+import { ContextFolders } from "./ContextFolders";
 import { ChatCtx, useChat, useChatStore } from "./context";
 import { registrarLoja } from "./registry";
 import { AgentMap } from "../agents/AgentMap";
@@ -195,7 +196,12 @@ function Corpo({ tab, account, project }: { tab: number; account: string; projec
           )}
         </div>
         {vista === "conversa" && <UltimaPergunta miolo={miolo} />}
-        <div ref={miolo} onScroll={aoRolar} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pb-8", vista !== "conversa" && "hidden")}>
+        {/* `relative` é obrigatório: o aviso `sr-only` do `PermissionPanel` é `position: absolute`.
+            Sem um ancestral posicionado AQUI, ele escapa do recorte desta área e fica parado lá
+            embaixo, na altura do fim da transcrição, deixando o painel da aba (que é
+            `overflow-hidden`) com milhares de px roláveis. Aí qualquer `scrollIntoView` ou foco
+            empurrava a conversa inteira para cima e sobrava um vazio embaixo do composer. */}
+        <div ref={miolo} onScroll={aoRolar} className={cn("relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pb-8", vista !== "conversa" && "hidden")}>
           <ErroDeCarga />
           <Vazio project={project} />
           <Lista />
@@ -295,11 +301,15 @@ function Cabecalho({
         <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
           <ContaDoPlano nomeConta={nomeConta} cor={cor} />
           <span aria-hidden>·</span>
-          <Tooltip content={project}>
-            <span className="ellipsis flex min-w-0 items-center gap-1">
-              <Folder size={11} />
+          <Tooltip content={`${project}\nClique para abrir a pasta no Explorer`}>
+            <button
+              type="button"
+              onClick={() => void api.revealPath(project).catch((e) => fail("Abrir a pasta", e))}
+              className="ellipsis flex min-w-0 cursor-pointer items-center gap-1 rounded-xs hover:text-fg hover:underline hover:underline-offset-2"
+            >
+              <Folder size={11} className="shrink-0" />
               {nomeProjeto}
-            </span>
+            </button>
           </Tooltip>
           {sessionId && (
             <>
@@ -321,6 +331,8 @@ function Cabecalho({
       </div>
 
       <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+        {/* Pastas de contexto da sessão (scratchpad, imagens, saídas...): abre ao passar o mouse. */}
+        <ContextFolders project={project} sessionId={sessionId} sessionPath={sessionPath} />
         {/* As duas "abas" da conversa: a transcrição e o Mapa de agentes. A contagem é a mesma do
             mapa, e o ponto pulsando avisa que há sub-agente rodando sem precisar abrir. */}
         <Segmented

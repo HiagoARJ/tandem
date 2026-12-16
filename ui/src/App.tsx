@@ -20,7 +20,9 @@ import { Sidebar } from "./shell/Sidebar";
 import { SourceControl } from "./git/SourceControl";
 import { RunDock } from "./git/RunDock";
 import { useGit } from "./git/store";
+import { iniciarTerminais, useTerminal } from "./terminal/store";
 import { StatusBar } from "./shell/StatusBar";
+import { ThemeScene } from "./shell/ThemeScene";
 import { SetupBanner } from "./shell/SetupBanner";
 import { ResizeHandles } from "./shell/WindowFrame";
 import { WelcomePage } from "./pages/WelcomePage";
@@ -30,6 +32,7 @@ import { ChatPage } from "./pages/ChatPage";
 import { SubagentPage } from "./pages/SubagentPage";
 import { AgentsPage } from "./agents/AgentsPage";
 import { EnvPage } from "./git/Env";
+import { FilePage } from "./viewer/FilePage";
 import { useApp } from "./stores/app";
 import { useTheme } from "./stores/theme";
 import { useUi } from "./stores/ui";
@@ -56,6 +59,8 @@ function TabView({ tab }: { tab: Tab }) {
       return <AgentsPage target={tab.kind.target} chatTab={tab.kind.chatTab} />;
     case "env":
       return <EnvPage repo={tab.kind.repo} path={tab.kind.path} />;
+    case "file":
+      return <FilePage path={tab.kind.path} />;
   }
 }
 
@@ -77,6 +82,8 @@ export default function App() {
     // explícita (idempotente) para o boot nunca depender de a página de Consumo abrir — era esse
     // o bug do "sem dados de limite" quando o CLI apagava o cache.
     iniciarMetricsHub();
+    // Antes de qualquer terminal abrir: a primeira saída de um shell chega logo que ele sobe.
+    iniciarTerminais();
     if (!isTauri) {
       toast.error("Abra pelo app (cargo tauri dev): fora do Tauri os comandos não funcionam.", { duration: 10_000 });
     }
@@ -107,11 +114,14 @@ export default function App() {
   //   Ctrl+W fecha a aba · Ctrl+Tab / Ctrl+Shift+Tab (ou Ctrl+PgDn/PgUp) trocam · Ctrl+1..8 vão
   //   à aba N, Ctrl+9 à última · Ctrl+T abre conversa nova no projeto da aba · Ctrl+B recolhe a
   //   barra de conversas · Ctrl+Shift+G recolhe o painel de git · Ctrl+J abre/recolhe o painel de
-  //   execução. Com um diálogo aberto nada disso vale (fecharia a aba por baixo dele).
+  //   baixo (com ele vazio, abre um terminal). Com um diálogo aberto nada disso vale (fecharia a aba por baixo dele).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      // No terminal, Ctrl+W, Ctrl+B, Ctrl+T... são do shell (apagar palavra, voltar um caractere).
+      // Só o Ctrl+J sai de lá, para recolher o painel.
+      if ((e.target as Element | null)?.closest?.("[data-terminal]") && e.key.toLowerCase() !== "j") return;
       const app = useApp.getState();
       const { tabs, active } = app;
       const i = tabs.findIndex((t) => t.id === active);
@@ -136,8 +146,9 @@ export default function App() {
         useUi.getState().toggleScm();
       } else if (k === "j" && !e.shiftKey) {
         const g = useGit.getState();
-        if (g.runs.length === 0) return;
-        g.setDockOpen(!g.dockOpen);
+        // Painel vazio: Ctrl+J abre um terminal, como num editor.
+        if (g.runs.length === 0 && useTerminal.getState().terms.length === 0) void useTerminal.getState().open();
+        else g.setDockOpen(!g.dockOpen);
       } else {
         return;
       }
@@ -200,13 +211,16 @@ export default function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
-              {/* Cada aba fica montada; a inativa é só escondida. */}
+              {/* Cada aba fica montada; a inativa é só escondida.
+                  `overflow-clip` e não `overflow-hidden`: o `hidden` ainda é rolável por código
+                  (`scrollIntoView`, foco), e um filho que vaze desloca a visão inteira sem deixar
+                  barra de rolagem para voltar. Com `clip` o painel não rola de jeito nenhum. */}
               {tabs.map((t) => (
                 <div
                   key={t.id}
                   role="tabpanel"
                   aria-hidden={active !== t.id}
-                  className="absolute inset-0 flex flex-col overflow-hidden"
+                  className="absolute inset-0 flex flex-col overflow-clip"
                   style={{ display: active === t.id ? "flex" : "none" }}
                 >
                   <TabView tab={t} />
@@ -219,6 +233,8 @@ export default function App() {
         </div>
         <StatusBar />
       </div>
+      {/* Cena animada do tema (Constelação e os 25 da coleção), atrás da interface. */}
+      <ThemeScene />
       <ResizeHandles />
       <Toaster
         // No alto, abaixo da barra de título: embaixo à direita o aviso cobria o botão de enviar
