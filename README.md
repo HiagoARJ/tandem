@@ -198,8 +198,8 @@ novos, então somar os dois dá um número grande que não quer dizer nada.
 | [`ui`](ui) | Interface em React 19 + TypeScript (Vite, Tailwind 4, zustand, Framer Motion) |
 | [`crates/tandem-core`](crates/tandem-core) | Núcleo: config, contas, projetos, sessões, motor do CLI (`engine/`), métricas e migração |
 | [`crates/tandem-cli`](crates/tandem-cli) | Linha de comando `tandem` |
-| [`docs`](docs) | Detalhes do build e do instalador |
+| [`docs`](docs) | Arquitetura e detalhes do build e do instalador |
 
 A interface nunca fala com o `claude.exe` diretamente: chama **comandos** do backend, que
 conversa com o processo do CLI e devolve **eventos** (`chat-event`, `term-output`,
-`run-output`) com o que mudou.
+`run-output`) com o que mudou. Mais detalhes em [docs/arquitetura.md](docs/arquitetura.md).
