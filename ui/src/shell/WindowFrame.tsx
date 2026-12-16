@@ -13,7 +13,7 @@
  *   zerados pelo `[data-maximized="true"]` no CSS.
  */
 
-import { Maximize2, Minus, Square, X } from "lucide-react";
+import { Maximize2, Minimize2, Minus, X } from "lucide-react";
 import { windowApi, type ResizeDir } from "../lib/tauri";
 import { useTheme } from "../stores/theme";
 import { cn } from "../lib/cn";
@@ -44,7 +44,8 @@ export function WindowControls() {
         onClick={() => void windowApi.toggleMaximize()}
         className={cn(botao, "hover:bg-row-hover hover:text-fg")}
       >
-        {maximized ? <Maximize2 size={13} /> : <Square size={12} />}
+        {/* O ícone mostra o que o clique FAZ: setas para fora maximizam, para dentro restauram. */}
+        {maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
       </button>
       <button
         type="button"

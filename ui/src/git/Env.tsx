@@ -11,7 +11,7 @@
  */
 
 import { ChevronRight, FileKey2, RefreshCw, Save, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
 import { errMsg, invoke } from "../lib/tauri";
@@ -178,9 +178,11 @@ function LinhaEnv({ linha }: { linha: string }) {
 /**
  * Medidas que a camada colorida e o `<textarea>` PRECISAM ter idênticas, senão o cursor
  * desalinha do texto. Negrito no NOME não entra aqui de propósito: em fonte monoespaçada o
- * negrito tem a mesma largura, então não desloca nada.
+ * negrito tem a mesma largura, então não desloca nada. Ligaduras ficam desligadas nas duas: a
+ * Cascadia Code junta `://`, `==`... e a camada colorida corta o texto em pedaços onde a caixa
+ * de edição não corta.
  */
-const METRICAS = "p-3 font-mono text-sm leading-relaxed whitespace-pre";
+const METRICAS = "p-3 font-mono text-sm leading-relaxed whitespace-pre [font-variant-ligatures:none]";
 
 /* =============================================================================================
    Comentar e descomentar linhas
@@ -232,7 +234,7 @@ export function EnvPage({ repo, path }: { repo: string; path: string }) {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  const fundo = useRef<HTMLPreElement>(null);
+  const fundo = useRef<HTMLDivElement>(null);
   /** Ctrl+K foi apertado e a segunda tecla do acorde ainda não veio (até quando, em ms). */
   const acorde = useRef(0);
   const [emAcorde, setEmAcorde] = useState(false);
@@ -240,12 +242,18 @@ export function EnvPage({ repo, path }: { repo: string; path: string }) {
   const { nome, pasta } = partes(path);
   const nomeRepo = repo.split(/[\\/]/).filter(Boolean).pop() ?? repo;
 
-  /** A camada colorida acompanha a rolagem da caixa de edição (ela mesma não rola). */
+  /**
+   * A camada colorida acompanha a rolagem da caixa de edição DESLOCANDO o conteúdo, e não
+   * copiando o `scrollTop`. O `<pre>` não tem barras de rolagem: com a barra horizontal do
+   * `<textarea>` à vista, a caixa rola uns 12 px a mais do que o `<pre>` conseguiria, e no fim
+   * do arquivo o cursor descia meia linha em relação ao texto colorido.
+   */
   const sincronizar = () => {
     if (!area.current || !fundo.current) return;
-    fundo.current.scrollTop = area.current.scrollTop;
-    fundo.current.scrollLeft = area.current.scrollLeft;
+    fundo.current.style.transform = `translate(${-area.current.scrollLeft}px, ${-area.current.scrollTop}px)`;
   };
+  // Texto que encolhe (apagar, recarregar) pode mudar a rolagem sem passar pelo `onScroll`.
+  useLayoutEffect(sincronizar, [texto]);
 
   const carregar = useCallback(() => {
     setErro(null);
@@ -354,12 +362,14 @@ export function EnvPage({ repo, path }: { repo: string; path: string }) {
         {/* Duas camadas com as MESMAS medidas: por baixo o texto colorido, por cima a caixa de
             edição com o texto transparente (o cursor e a seleção continuam visíveis). */}
         <div className="relative h-full w-full overflow-hidden rounded-md border border-line bg-surface-2 focus-within:border-accent-text">
-          <pre ref={fundo} aria-hidden className={cn("pointer-events-none absolute inset-0 m-0 overflow-hidden text-fg", METRICAS)}>
-            {texto.split("\n").map((l, i) => (
-              <div key={i} className="min-h-[1lh]">
-                <LinhaEnv linha={l} />
-              </div>
-            ))}
+          <pre aria-hidden className={cn("pointer-events-none absolute inset-0 m-0 overflow-hidden text-fg", METRICAS)}>
+            <div ref={fundo} className="w-max">
+              {texto.split("\n").map((l, i) => (
+                <div key={i} className="min-h-[1lh]">
+                  <LinhaEnv linha={l} />
+                </div>
+              ))}
+            </div>
           </pre>
           <textarea
             ref={area}

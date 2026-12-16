@@ -332,18 +332,23 @@ pre.plain {
   color: var(--text-1);
 }
 
-/* Nome da linguagem no canto do bloco. */
+/* Nome da linguagem (PS1, BASH, JSON...): faixa própria no TOPO do bloco, acima do código.
+   Antes flutuava no canto direito da primeira linha e, como linha de comando não quebra
+   (`white-space: pre`), ficava por cima do texto. Pregada à esquerda e no topo, a faixa
+   continua à vista ao rolar o bloco de lado ou para baixo. */
 pre.code[data-lang]::before {
   content: attr(data-lang);
   display: block;
-  float: right;
-  /* Linha longa não quebra (`white-space: pre`), então passava POR BAIXO do rótulo e os dois
-     ficavam ilegíveis. O rótulo ganha fundo próprio e fica pregado no canto ao rolar de lado. */
+  /* O `sticky` mede a partir da borda INTERNA do bloco (já descontado o `padding`): com 0 a
+     faixa ficava recuada 12 px. Os deslocamentos negativos são o próprio `padding`. */
   position: sticky;
-  right: 0;
+  left: -12px;
+  top: -10px;
   z-index: 1;
-  margin-left: 8px;
-  padding-left: 8px;
+  /* Cancela o `padding` do bloco: a faixa vai de borda a borda. */
+  margin: -10px -12px 8px;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--line);
   background: var(--surface-2);
   font-size: var(--fs-50);
   color: var(--text-3);

@@ -36,6 +36,11 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Texto cru para dentro de HTML. */
+function escapar(text: string): string {
+  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+}
+
 /* =============================================================================================
    Forma da loja
    ============================================================================================= */
@@ -122,6 +127,12 @@ export interface ChatState {
   changeModel: (v: string) => void;
   changeEffort: (v: string) => void;
   restart: () => void;
+  /**
+   * Fecha o processo do Claude desta aba SEM reiniciar (a próxima mensagem retoma a sessão).
+   * Serve para entregar a conversa a outro processo — o controle remoto, num terminal — sem
+   * dois processos escrevendo na mesma sessão.
+   */
+  release: () => Promise<void>;
   /** Reinicia a conversa consumindo o plano de `id` (`null` = volta ao da própria conta). */
   switchBilling: (id: string | null) => void;
   loadCaps: () => void;
@@ -184,7 +195,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
 
     /** Aviso do próprio app na transcrição (erro de envio, retentativa da API...). */
     const aviso = (level: string, text: string) => {
-      upsert(`notice-${novoId()}`, { kind: "system", ts: nowIso(), level, html: `<pre class="plain">${text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!)}</pre>` });
+      upsert(`notice-${novoId()}`, { kind: "system", ts: nowIso(), level, html: `<pre class="plain">${escapar(text)}</pre>` });
     };
 
     /** Avisa a casca do título novo, para a aba deixar de ser "Nova conversa". */
@@ -296,7 +307,7 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
         kind: "user",
         uuid: "",
         ts: nowIso(),
-        html: `<p style="white-space:pre-wrap">${text.trim().replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!)}</p>`,
+        html: `<p style="white-space:pre-wrap">${escapar(text.trim())}</p>`,
         images: images.length,
       };
       /**
@@ -317,8 +328,26 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
         if (st.entries.some((e) => e.key === key)) return upsert(key, item);
         return naCauda ? upsertPendente(key, item) : upsert(key, item);
       };
-      const tirar = () =>
-        set((st) => ({ entries: st.entries.filter((e) => e.key !== key), pendentes: st.pendentes.filter((e) => e.key !== key) }));
+      /**
+       * Envio recusado (limite de consumo, processo que não subiu...): a mensagem FICA na
+       * conversa, com o motivo logo abaixo dela. Só o toast fazia o texto sumir, e o usuário
+       * perdia o que tinha escrito. O aviso entra na mesma lista da mensagem (transcrição ou
+       * cauda), senão a cauda desenharia a mensagem DEPOIS do próprio aviso.
+       */
+      const recusada = (motivo: string) => {
+        const item: Item = { kind: "system", ts: nowIso(), level: "error", html: `<pre class="plain">${escapar(`Mensagem não enviada. ${motivo}`)}</pre>` };
+        const nota = { key: `notice-${novoId()}`, item };
+        const depois = (v: Entry[]) => {
+          const i = v.findIndex((e) => e.key === key);
+          return i < 0 ? null : [...v.slice(0, i + 1), nota, ...v.slice(i + 1)];
+        };
+        set((st) => {
+          const p = depois(st.pendentes);
+          if (p) return { pendentes: p };
+          const e = depois(st.entries);
+          return { entries: e ?? [...st.entries, nota] };
+        });
+      };
 
       por(provisorio);
       if (images.length) set((s) => ({ sentImages: { ...s.sentImages, [key]: images } }));
@@ -333,9 +362,8 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
         } catch (e) {
           // Os dois sentidos do contrato: liga ao enviar, DESLIGA no erro.
           marcarOcupado(false);
-          tirar();
           falhar("Não foi possível iniciar o Claude", e);
-          aviso("error", `Não foi possível iniciar o Claude: ${errMsg(e)}`);
+          recusada(`Não foi possível iniciar o Claude: ${errMsg(e)}`);
           return;
         }
         try {
@@ -344,8 +372,8 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
           // Só desliga o "ocupado" quando não havia turno rodando: se havia, ele continua, e
           // quem desliga é o `result` dele.
           if (!naCauda) marcarOcupado(false);
-          tirar();
           falhar("Envio", e);
+          recusada(errMsg(e));
         }
       });
     };
@@ -606,6 +634,12 @@ export function createChat({ tab, account, project, session }: ChatInit): ChatSt
         set({ effort: v });
         if (!get().started) return;
         void chatApi.setEffort(tabKey, v || null).catch((e) => falhar("Esforço", e));
+      },
+
+      release: async () => {
+        if (!get().started) return;
+        await chatApi.close(tabKey);
+        set({ started: false });
       },
 
       restart: () => {
