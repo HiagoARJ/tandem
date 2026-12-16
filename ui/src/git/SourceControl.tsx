@@ -16,7 +16,7 @@
  * dezenas de `node_modules`.
  */
 
-import { ChevronRight, CloudDownload, Ellipsis, Eye, FolderGit2, FolderMinus, FolderPlus, FoldVertical, GitGraph, RefreshCw, UnfoldVertical } from "lucide-react";
+import { ChevronRight, CloudDownload, Ellipsis, Eye, FolderGit2, FolderMinus, FolderPlus, FoldVertical, GitGraph, Layers, RefreshCw, UnfoldVertical } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
@@ -33,6 +33,7 @@ import { Tooltip } from "../components/Tooltip";
 import { gitApi } from "./api";
 import { BranchDialog, DiffDialog, WorktreeDialog, type DiffTarget } from "./dialogs";
 import { Graph, GraphActions } from "./Graph";
+import { GrupoSecao, SemGrupo } from "./Groups";
 import { RepoCard } from "./RepoCard";
 import { iniciarExecucoes, useGit } from "./store";
 import { insidePath, samePath, type RepoStatus } from "./types";
@@ -78,8 +79,11 @@ export function SourceControl() {
   const recolhidos = useGit((s) => s.collapsed);
   const graphOpen = useGit((s) => s.graphOpen);
   const selected = useGit((s) => s.selected);
+  const grupos = useGit((s) => s.groups);
   const treeLoaded = useApp((s) => s.treeLoaded);
-  const { setRoots, reload, setWidth, addRoot, removeRoot, setHidden, toggleCollapsed, setGraph, act } = useGit.getState();
+  const { setRoots, reload, setWidth, addRoot, removeRoot, setHidden, toggleCollapsed, setGraph, act, addGroup } = useGit.getState();
+  /** Grupo com o nome em edição (o recém-criado já nasce assim). */
+  const [editando, setEditando] = useState<string | null>(null);
 
   // Projeto da aba em foco: o repositório dele sobe para o topo.
   const activeProject = useApp((s) => {
@@ -136,6 +140,13 @@ export function SourceControl() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repos, ocultos, q, activeProject]);
 
+  const emGrupo = (p: string) => grupos.some((g) => g.repos.some((x) => samePath(x, p)));
+  const semGrupo = visiveis.filter((r) => !emGrupo(r.path));
+  const card = (r: RepoStatus, grupo: string | null) => (
+    <RepoCard key={r.path} repo={r} grupo={grupo} active={ativoDe(r)} onBranches={setBranches} onWorktrees={setWorktrees} onDiff={setDiff} />
+  );
+  const novoGrupo = () => setEditando(addGroup("Novo grupo"));
+
   const doGrafo = visiveis.find((r) => selected && samePath(r.path, selected)) ?? visiveis.find(ativoDe) ?? visiveis[0] ?? null;
   const escondidos = repos.filter((r) => ocultos.some((h) => samePath(h, r.path)));
   const todosRecolhidos = visiveis.length > 0 && visiveis.every((r) => recolhidos.includes(r.path));
@@ -159,6 +170,7 @@ export function SourceControl() {
 
   const itensMenu: MenuEntry[] = [
     { label: "Adicionar pasta…", icon: FolderPlus, onSelect: () => void adicionarPasta() },
+    { label: "Novo grupo", icon: Layers, onSelect: novoGrupo },
     { label: "Buscar do remoto em todos (fetch)", icon: CloudDownload, onSelect: () => void buscarTodos() },
     {
       label: todosRecolhidos ? "Expandir todos" : "Recolher todos",
@@ -192,6 +204,9 @@ export function SourceControl() {
         <Tooltip content="Adicionar uma pasta (com um ou vários repositórios dentro)">
           <IconButton icon={FolderPlus} label="Adicionar pasta" size={26} onClick={() => void adicionarPasta()} />
         </Tooltip>
+        <Tooltip content="Novo grupo — arraste a linha de um repositório para dentro dele">
+          <IconButton icon={Layers} label="Novo grupo" size={26} onClick={novoGrupo} />
+        </Tooltip>
         <Tooltip content="Atualizar o estado de todos">
           <IconButton icon={RefreshCw} label="Atualizar todos" size={26} onClick={() => void reload()} className={cn(loading && "[&>svg]:animate-spin")} />
         </Tooltip>
@@ -207,7 +222,19 @@ export function SourceControl() {
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t border-line-faint">
         {!loaded && <SkeletonRows rows={8} className="px-3 pt-3" />}
-        {loaded && visiveis.map((r) => <RepoCard key={r.path} repo={r} active={ativoDe(r)} onBranches={setBranches} onWorktrees={setWorktrees} onDiff={setDiff} />)}
+        {loaded &&
+          grupos.map((g) => {
+            // Na ordem do grupo; com filtro, grupo sem nenhum resultado some.
+            const dele = g.repos.map((p) => visiveis.find((r) => samePath(r.path, p))).filter((r): r is RepoStatus => !!r);
+            if (q && dele.length === 0) return null;
+            return (
+              <GrupoSecao key={g.id} grupo={g} total={dele.length} editando={editando === g.id} onEditar={(v) => setEditando(v ? g.id : null)}>
+                {dele.map((r) => card(r, g.id))}
+              </GrupoSecao>
+            );
+          })}
+        {loaded && grupos.length > 0 && <SemGrupo total={semGrupo.length} />}
+        {loaded && semGrupo.map((r) => card(r, null))}
         {loaded && visiveis.length === 0 && (
           <EmptyState
             plain

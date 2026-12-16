@@ -54,7 +54,8 @@ import { gitApi } from "./api";
 import { openChatAt, type DiffTarget } from "./dialogs";
 import { EnvGroup } from "./Env";
 import { runningOf, useGit } from "./store";
-import { conflicts, insidePath, staged, unstaged, type Change, type Package, type RemoteOp, type RepoStatus } from "./types";
+import { conflicts, insidePath, samePath, staged, unstaged, type Change, type Package, type RemoteOp, type RepoStatus } from "./types";
+import { comecarArraste, terminarArraste, useAlvo } from "./Groups";
 
 /** Arquivos mostrados por grupo antes do "mostrar mais". */
 const PAGE = 100;
@@ -249,12 +250,15 @@ function RunRow({ repo, packages }: { repo: RepoStatus; packages: Package[] }) {
 
 export function RepoCard({
   repo,
+  grupo,
   active,
   onBranches,
   onWorktrees,
   onDiff,
 }: {
   repo: RepoStatus;
+  /** Grupo onde o card está (`null` = sem grupo): soltar outro repositório aqui o põe nele. */
+  grupo: string | null;
   /** É o repositório do projeto da aba em foco. */
   active: boolean;
   onBranches: (r: RepoStatus) => void;
@@ -266,7 +270,7 @@ export function RepoCard({
   const draft = useGit((s) => s.drafts[repo.path] ?? "");
   const packages = useGit((s) => s.packages[repo.path]);
   const temRun = useGit((s) => s.runs.some((r) => r.running && insidePath(r.cwd, repo.path)));
-  const { act, toggleCollapsed, setDraft, setHidden, setGraph, loadPackages, refresh, setDockOpen } = useGit.getState();
+  const { act, toggleCollapsed, setDraft, setHidden, setGraph, loadPackages, refresh } = useGit.getState();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [menuCommit, setMenuCommit] = useState<HTMLElement | null>(null);
   const [descarte, setDescarte] = useState<Descarte | null>(null);
@@ -344,13 +348,28 @@ export function RepoCard({
     { label: "Emendar o último commit", icon: GitCommitHorizontal, onSelect: () => void commit({ amend: true }), disabled: !repo.head },
   ];
 
+  const arrastado = useGit((s) => !!s.arrastando && samePath(s.arrastando, repo.path));
+  const soltura = useAlvo((path) => {
+    if (!samePath(path, repo.path)) useGit.getState().moveToGroup(path, grupo, repo.path);
+  });
+
   const sincLabel = [repo.behind > 0 && `${repo.behind}↓`, repo.ahead > 0 && `${repo.ahead}↑`].filter(Boolean).join(" ");
   const Icone = repo.worktree_of ? GitFork : FolderGit2;
 
   return (
-    <section aria-label={`Repositório ${repo.name}`} className={cn("border-b border-line-faint px-1.5 py-1", active && "bg-accent-soft/40")}>
-      {/* ---- linha de título ---- */}
-      <div className="flex h-7 items-center gap-0.5">
+    <section
+      aria-label={`Repositório ${repo.name}`}
+      // Soltar outro repositório em cima deste o põe ANTES dele, no mesmo grupo.
+      {...soltura.props}
+      className={cn(
+        "border-b border-line-faint px-1.5 py-1",
+        active && "bg-accent-soft/40",
+        arrastado && "opacity-50",
+        soltura.sobre && "shadow-[inset_0_2px_0_var(--accent-text)]",
+      )}
+    >
+      {/* ---- linha de título (é também a alça para arrastar o repositório entre grupos) ---- */}
+      <div className="flex h-7 items-center gap-0.5" draggable onDragStart={(e) => comecarArraste(e, repo.path)} onDragEnd={terminarArraste}>
         <button
           type="button"
           aria-expanded={!collapsed}
@@ -366,7 +385,7 @@ export function RepoCard({
 
         {temRun && (
           <Tooltip content="Há um script rodando neste repositório — clique para ver a saída">
-            <button type="button" aria-label="Ver a saída do script em execução" onClick={() => setDockOpen(true)} className="flex h-[22px] w-4 shrink-0 cursor-pointer items-center justify-center">
+            <button type="button" aria-label="Ver a saída do script em execução" onClick={() => useGit.setState({ dockOpen: true, dockView: "run" })} className="flex h-[22px] w-4 shrink-0 cursor-pointer items-center justify-center">
               <span className="h-[7px] w-[7px] animate-pulse rounded-full bg-ok-text" />
             </button>
           </Tooltip>
