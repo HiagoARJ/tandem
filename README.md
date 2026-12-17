@@ -66,6 +66,22 @@ O alvo é o **Windows 10/11 x64**.
 - Também há uma **linha de comando** (`tandem`) para contas, limites, consumo e migração
   de histórico.
 
+## Baixar
+
+Os instaladores ficam em [Releases](https://github.com/HiagoARJ/tandem/releases/latest), e a
+página do projeto em [hiagoarj.github.io/tandem](https://hiagoarj.github.io/tandem/).
+
+| Sistema | Arquivo |
+|---|---|
+| Windows 10/11 (64 bits) | `Tandem_…_x64-setup.exe` (não pede administrador) ou `.msi` |
+| Linux (64 bits) | `.deb` (Debian, Ubuntu), `.rpm` (Fedora) ou `.AppImage` |
+| macOS | `…_aarch64.dmg` (Apple Silicon) ou `…_x64.dmg` (Intel) |
+
+O app é desenvolvido e testado no Windows. As versões de Linux e macOS são compiladas pelo
+GitHub Actions ([release.yml](.github/workflows/release.yml)) e ainda não foram testadas em
+uso. Nenhum instalador é assinado: no macOS, abra pelo botão direito → "Abrir" na primeira
+vez. Para publicar uma versão nova: `git tag v0.2.0 && git push origin v0.2.0`.
+
 ## Como compilar
 
 ### Requisitos (Windows)
