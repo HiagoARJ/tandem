@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tandem: várias contas do Claude Code ao mesmo tempo</title>
+    <meta name="description" content="App desktop para Windows, Linux e macOS que roda várias contas do Claude Code lado a lado, com git, terminal, consumo por conta e 32 temas. Código aberto." />
+    <meta property="og:title" content="Tandem" />
+    <meta property="og:description" content="Várias contas do Claude Code ao mesmo tempo, num app desktop. Código aberto." />
+    <meta property="og:image" content="https://hiagoarj.github.io/tandem/img/conversa.webp" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: #07070d;
+        --card: #11111c;
+        --line: #26263a;
+        --text: #f1f0fa;
+        --muted: #a9a8c2;
+        --accent: #8b7bff;
+        --accent-2: #5fd4f4;
+        --accent-3: #f38bc8;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: var(--accent-2); }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+      header.hero {
+        position: relative;
+        padding: 72px 0 40px;
+        text-align: center;
+        overflow: hidden;
+      }
+      header.hero::before {
+        content: "";
+        position: absolute;
+        inset: -40% -20% auto;
+        height: 520px;
+        background:
+          radial-gradient(520px 300px at 25% 40%, rgb(139 123 255 / 0.32), transparent 70%),
+          radial-gradient(480px 280px at 75% 30%, rgb(95 212 244 / 0.2), transparent 70%),
+          radial-gradient(420px 260px at 55% 70%, rgb(243 139 200 / 0.16), transparent 70%);
+        pointer-events: none;
+      }
+      .hero > * { position: relative; }
+      .hero img.logo { width: 88px; height: 88px; border-radius: 20px; }
+      h1 { font-size: clamp(40px, 7vw, 68px); line-height: 1.05; margin: 18px 0 12px; letter-spacing: -1.5px; }
+      .lead { font-size: clamp(17px, 2.4vw, 21px); color: var(--muted); max-width: 720px; margin: 0 auto 28px; }
+      .btns { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+      .btn {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 12px 20px; border-radius: 12px; font-weight: 600; text-decoration: none;
+        border: 1px solid var(--line); color: var(--text); background: var(--card);
+        transition: transform 0.12s, border-color 0.12s;
+      }
+      .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+      .btn.primary { background: linear-gradient(135deg, var(--accent), #6a5cf0); border-color: transparent; color: #fff; }
+      .nota { color: var(--muted); font-size: 13px; margin-top: 14px; }
+      .palco {
+        margin: 44px auto 0; border-radius: 14px; border: 1px solid var(--line); overflow: hidden;
+        box-shadow: 0 30px 80px -30px rgb(139 123 255 / 0.5); background: #000;
+      }
+      .palco video, .palco img { display: block; width: 100%; height: auto; }
+      section { padding: 64px 0; }
+      h2 { font-size: clamp(26px, 4vw, 36px); margin: 0 0 8px; letter-spacing: -0.5px; }
+      .sub { color: var(--muted); margin: 0 0 32px; max-width: 760px; }
+      .grade { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+      .card img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+      .card div { padding: 16px 18px 18px; }
+      .card h3 { margin: 0 0 4px; font-size: 18px; }
+      .card p { margin: 0; color: var(--muted); font-size: 15px; }
+      .temas { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+      .temas figure { margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+      .temas img { display: block; width: 100%; height: auto; }
+      .temas figcaption { padding: 8px 12px; font-size: 14px; color: var(--muted); }
+      .baixar { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+      .so { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+      .so h3 { margin: 0 0 4px; font-size: 20px; }
+      .so p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+      .aviso {
+        margin-top: 24px; padding: 16px 18px; border-radius: 12px; font-size: 14px; color: var(--muted);
+        border: 1px solid rgb(245 190 80 / 0.35); background: rgb(245 190 80 / 0.06);
+      }
+      .aviso b { color: #f5c860; }
+      ol.passos { padding-left: 22px; color: var(--muted); }
+      ol.passos b { color: var(--text); }
+      code { font-family: "Cascadia Code", Consolas, ui-monospace, monospace; font-size: 0.9em; background: #1a1a29; padding: 2px 6px; border-radius: 6px; }
+      footer { border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: 14px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="wrap">
+        <img class="logo" src="icone.png" alt="Emblema do Tandem" />
+        <h1>Tandem</h1>
+        <p class="lead">Várias contas do Claude Code ao mesmo tempo, num app desktop. Chat, git, terminal e consumo por conta, sobre o CLI oficial.</p>
+        <div class="btns">
+          <a class="btn primary" href="#baixar">Baixar</a>
+          <a class="btn" href="https://github.com/HiagoARJ/tandem">Código no GitHub</a>
+        </div>
+        <p class="nota">Windows, Linux e macOS · código aberto (MIT) · projeto não oficial</p>
+        <div class="palco">
+          <video src="demo.mp4" poster="img/conversa.webp" autoplay muted loop playsinline controls></video>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <div class="wrap">
+          <h2>O que é</h2>
+          <p class="sub">
+            O Tandem roda N contas do Claude Code em paralelo, cada uma com a própria pasta de configuração. Ele não reimplementa o agente: inicia o
+            <code>claude</code> oficial, um processo por conversa, e desenha a interface por cima. O comportamento é o mesmo do terminal, e as conversas
+            continuam aparecendo no <code>claude --resume</code>.
+          </p>
+          <div class="grade">
+            <article class="card">
+              <img src="img/conversa.webp" alt="Conversa aberta com o painel de git ao lado" loading="lazy" />
+              <div><h3>Contas lado a lado</h3><p>Cada pasta de projeto pertence a uma conta, e cada conversa abre com a conta certa.</p></div>
+            </article>
+            <article class="card">
+              <img src="img/consumo.webp" alt="Limites de 5 horas e da semana de cada conta" loading="lazy" />
+              <div><h3>Consumo por conta</h3><p>Quanto falta do limite de 5 horas e da semana, com previsão e um teto que para as conversas.</p></div>
+            </article>
+            <article class="card">
+              <img src="img/git.webp" alt="Painel de git com grafo de commits" loading="lazy" />
+              <div><h3>Git na mesma janela</h3><p>Vários repositórios, grupos por arrastar, diff, grafo, branches, worktrees e editor de .env.</p></div>
+            </article>
+            <article class="card">
+              <img src="img/terminal.webp" alt="Terminal integrado no painel de baixo" loading="lazy" />
+              <div><h3>Terminal integrado</h3><p>PowerShell, cmd, Git Bash ou WSL, e os scripts do package.json a um clique.</p></div>
+            </article>
+            <article class="card">
+              <img src="img/visualizador.webp" alt="Visualizador mostrando um arquivo markdown" loading="lazy" />
+              <div><h3>Visualizador de arquivos</h3><p>O que o Claude gera na sessão abre numa aba: markdown, HTML, planilhas, docx, SQLite e CSV.</p></div>
+            </article>
+            <article class="card">
+              <img src="img/graficos.webp" alt="Gráficos de tokens por período" loading="lazy" />
+              <div><h3>Métricas</h3><p>Tokens por período, por conta, por projeto e por modelo, com gráficos e exportação.</p></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>32 temas</h2>
+          <p class="sub">Vários com cenário animado atrás da interface, fonte e estilo próprios.</p>
+          <div class="temas">
+            <figure><img src="img/tema-synthwave.webp" alt="Tema Synthwave" loading="lazy" /><figcaption>Synthwave</figcaption></figure>
+            <figure><img src="img/tema-bento.webp" alt="Tema Bento Claro" loading="lazy" /><figcaption>Bento Claro</figcaption></figure>
+            <figure><img src="img/tema-abissal.webp" alt="Tema Abissal" loading="lazy" /><figcaption>Abissal</figcaption></figure>
+            <figure><img src="img/tema-sakura.webp" alt="Tema Sakura" loading="lazy" /><figcaption>Sakura</figcaption></figure>
+            <figure><img src="img/tema-brutal.webp" alt="Tema Neo-Brutal" loading="lazy" /><figcaption>Neo-Brutal</figcaption></figure>
+            <figure><img src="img/tema-terminal.webp" alt="Tema Terminal Neon" loading="lazy" /><figcaption>Terminal Neon</figcaption></figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="baixar">
+        <div class="wrap">
+          <h2>Baixar</h2>
+          <p class="sub">Os instaladores ficam na página de releases do GitHub. Escolha o arquivo do seu sistema.</p>
+          <div class="baixar">
+            <div class="so">
+              <h3>Windows</h3>
+              <p>Windows 10 ou 11, 64 bits. Arquivo <code>…x64-setup.exe</code> (não pede administrador) ou <code>.msi</code>.</p>
+              <a class="btn primary" href="https://github.com/HiagoARJ/tandem/releases/latest">Baixar para Windows</a>
+            </div>
+            <div class="so">
+              <h3>Linux</h3>
+              <p>64 bits. Arquivo <code>.deb</code> (Debian, Ubuntu), <code>.rpm</code> (Fedora) ou <code>.AppImage</code>.</p>
+              <a class="btn primary" href="https://github.com/HiagoARJ/tandem/releases/latest">Baixar para Linux</a>
+            </div>
+            <div class="so">
+              <h3>macOS</h3>
+              <p>Arquivo <code>…aarch64.dmg</code> para Apple Silicon (M1 em diante) ou <code>…x64.dmg</code> para Intel.</p>
+              <a class="btn primary" href="https://github.com/HiagoARJ/tandem/releases/latest">Baixar para macOS</a>
+            </div>
+          </div>
+          <div class="aviso">
+            <b>Os instaladores não são assinados.</b> No Windows, o SmartScreen pode mostrar "O Windows protegeu o computador": clique em "Mais
+            informações" e "Executar assim mesmo". No macOS, abra pelo botão direito → "Abrir" na primeira vez. O app é desenvolvido e testado no
+            Windows; as versões de Linux e macOS são compiladas automaticamente e ainda não foram testadas em uso.
+          </div>
+
+          <h2 style="margin-top: 48px">Para usar</h2>
+          <ol class="passos">
+            <li><b>Instale o Claude Code</b> e faça login nele. O Tandem precisa do <code>claude</code> oficial e de uma conta sua.</li>
+            <li><b>Abra o Tandem.</b> Ele encontra o <code>claude</code> sozinho; se não achar, pede o caminho.</li>
+            <li><b>Adicione as outras contas</b> na tela Contas e diga quais pastas pertencem a cada uma.</li>
+          </ol>
+          <div class="aviso">
+            <b>Projeto não oficial.</b> O Tandem não tem relação com a Anthropic, que não o autoriza nem o apoia. Cada mensagem consome o plano da
+            conta usada, e o uso de várias contas está sujeito aos termos da Anthropic.
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        Feito em Rust + Tauri, com a interface em React ·
+        <a href="https://github.com/HiagoARJ/tandem">github.com/HiagoARJ/tandem</a> ·
+        <a href="https://github.com/HiagoARJ/tandem/blob/main/docs/arquitetura.md">arquitetura</a> · licença MIT
+      </div>
+    </footer>
+  </body>
+</html>
