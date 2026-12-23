@@ -845,6 +845,13 @@ impl<R: Runtime> Pump<R> {
             EngineEvent::ToolResult(v) => self.subagent_tool_result(&v),
             EngineEvent::PermissionRequest(req) => {
                 let view = permission_view(&req);
+                // Bypass com "aprovar sozinho" ligado: responde na hora e não mostra o cartão.
+                // Pergunta e plano (`kind` != "tool") precisam da pessoa e seguem o caminho normal.
+                if auto_approves(&view.kind, self.live.handle.permission_mode().as_deref(), state::config(&self.app).bypass_auto_approve)
+                    && self.live.handle.respond_permission(&req.request_id, PermissionDecision::allow()).is_ok()
+                {
+                    return;
+                }
                 let detail = match view.kind.as_str() {
                     "plan" => "Plano pronto para revisão".to_string(),
                     "question" => "O Claude tem uma pergunta".to_string(),
@@ -1324,6 +1331,28 @@ pub async fn chat_models<R: Runtime>(app: AppHandle<R>, tab_id: String, account:
     Ok(caps_for(&app, &tab_id, account.as_deref(), cwd.as_deref()).await?.models)
 }
 
+/// Um pedido de permissão deve ser aprovado sem mostrar o cartão? Só ferramentas comuns, só
+/// com a conversa em bypass e só com a opção ligada.
+fn auto_approves(kind: &str, mode: Option<&str>, enabled: bool) -> bool {
+    enabled && kind == "tool" && mode == Some("bypassPermissions")
+}
+
+/// A opção "aprovar sozinho em bypass" está ligada?
+#[tauri::command(rename_all = "snake_case")]
+pub async fn chat_bypass_auto_get<R: Runtime>(app: AppHandle<R>) -> CmdResult<bool> {
+    Ok(state::config(&app).bypass_auto_approve)
+}
+
+/// Liga ou desliga a opção "aprovar sozinho em bypass" (vale para todas as conversas).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn chat_bypass_auto_set<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CmdResult<bool> {
+    state::mutate_config(&app, |c| {
+        c.bypass_auto_approve = enabled;
+        Ok(())
+    })?;
+    Ok(enabled)
+}
+
 /// O modo bypass pode ser oferecido para esta conta?
 #[tauri::command(rename_all = "snake_case")]
 pub async fn chat_bypass_allowed<R: Runtime>(app: AppHandle<R>, account: String) -> CmdResult<bool> {
@@ -1672,6 +1701,8 @@ command_group!(
     chat_commands,
     chat_models,
     chat_bypass_allowed,
+    chat_bypass_auto_get,
+    chat_bypass_auto_set,
     list_files,
     chat_history,
     chat_message_images,
@@ -1682,6 +1713,20 @@ command_group!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_approve_only_tools_in_bypass_with_option_on() {
+        assert!(auto_approves("tool", Some("bypassPermissions"), true));
+        // Opção desligada: o cartão aparece, como sempre.
+        assert!(!auto_approves("tool", Some("bypassPermissions"), false));
+        // Fora do bypass a opção não vale.
+        assert!(!auto_approves("tool", Some("default"), true));
+        assert!(!auto_approves("tool", Some("acceptEdits"), true));
+        assert!(!auto_approves("tool", None, true));
+        // Pergunta e plano precisam da pessoa.
+        assert!(!auto_approves("question", Some("bypassPermissions"), true));
+        assert!(!auto_approves("plan", Some("bypassPermissions"), true));
+    }
 
     #[test]
     fn suggestion_labels() {

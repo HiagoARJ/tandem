@@ -125,6 +125,9 @@ export const chatApi = {
   commands: (tab_id: string, account: string, cwd: string) => invoke<CommandView[]>("chat_commands", { tab_id, account, cwd }),
   models: (tab_id: string, account: string, cwd: string) => invoke<ModelView[]>("chat_models", { tab_id, account, cwd }),
   bypassAllowed: (account: string) => invoke<boolean>("chat_bypass_allowed", { account }),
+  /** "Aprovar sozinho em bypass": o app responde aos pedidos que o CLI ainda faz nesse modo. */
+  bypassAuto: () => invoke<boolean>("chat_bypass_auto_get"),
+  setBypassAuto: (enabled: boolean) => invoke<boolean>("chat_bypass_auto_set", { enabled }),
 
   /** Arquivos do projeto para o menu `@` (busca difusa, respeita `.gitignore`). */
   listFiles: (cwd: string, query: string, limit = 30) => invoke<FileHit[]>("list_files", { cwd, query, limit }),

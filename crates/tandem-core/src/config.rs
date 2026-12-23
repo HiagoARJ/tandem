@@ -192,6 +192,11 @@ pub struct Config {
     /// Vazio = não pedir nada, e o modelo escolhe (costuma pensar em inglês).
     #[serde(default = "default_language")]
     pub language: String,
+    /// No modo bypass o CLI ainda pede confirmação em alguns casos (verificações de segurança
+    /// dele). Ligado, o app aprova esses pedidos sozinho, sem mostrar o cartão. Perguntas do
+    /// Claude e revisão de plano continuam aparecendo. Desligado por padrão.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypass_auto_approve: bool,
 }
 
 fn default_language() -> String {
@@ -217,6 +222,7 @@ impl Default for Config {
             alerts: Alerts::default(),
             guards: BTreeMap::new(),
             ui: UiPrefs::default(),
+            bypass_auto_approve: false,
         }
     }
 }

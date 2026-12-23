@@ -18,6 +18,7 @@ import { ArrowDown, Check, ChevronDown, ClipboardList, ImagePlus, ListPlus, Load
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { cn } from "../lib/cn";
+import { events, listen } from "../lib/tauri";
 import { panelVariants, pop, snappy, stagger } from "../lib/motion";
 import { Badge } from "../components/Badge";
 import { Button, IconButton } from "../components/Button";
@@ -226,6 +227,23 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
   const capsLoading = useChat((s) => s.capsLoading);
   const comandos = useChat((s) => s.commands);
   const bypassAllowed = useChat((s) => s.bypassAllowed);
+  // "Aprovar sozinho em bypass": vale para o app todo (fica na configuração), então relê
+  // quando outra aba ou janela muda.
+  const [autoBypass, setAutoBypass] = useState(false);
+  useEffect(() => {
+    const ler = () => void chatApi.bypassAuto().then(setAutoBypass, () => {});
+    ler();
+    const p = listen<null>(events.CONFIG_CHANGED, ler);
+    return () => void p.then((off) => off());
+  }, []);
+  const trocarAutoBypass = useCallback(() => {
+    const novo = !autoBypass;
+    setAutoBypass(novo);
+    chatApi.setBypassAuto(novo).catch((e) => {
+      setAutoBypass(!novo);
+      toast.error(String(e));
+    });
+  }, [autoBypass]);
   const fila = useChat((s) => s.queue);
   const perms = useChat((s) => s.perms);
   const live = useChat((s) => s.live);
@@ -716,6 +734,34 @@ export function Composer({ irAoFim }: { irAoFim?: () => void } = {}) {
               className="shrink-[0.5]"
               width={330}
             />
+            {mode === "bypassPermissions" && (
+              <Tooltip
+                content={
+                  autoBypass
+                    ? "Ligado: os pedidos que o Claude Code ainda faz em bypass são aprovados sozinhos. Perguntas e planos continuam aparecendo."
+                    : "Desligado: mesmo em bypass, o Claude Code ainda pede confirmação em alguns comandos. Ligue para aprovar sozinho."
+                }
+              >
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoBypass}
+                  aria-label="Aprovar sozinho os pedidos em bypass"
+                  onClick={trocarAutoBypass}
+                  className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-fg-2 hover:bg-surface-2"
+                >
+                  <span
+                    className={cn(
+                      "relative inline-flex h-[16px] w-[28px] shrink-0 items-center rounded-full border transition-colors",
+                      autoBypass ? "border-transparent bg-danger" : "border-line-strong bg-surface-3",
+                    )}
+                  >
+                    <span className={cn("block h-3 w-3 rounded-full bg-white shadow-e1 transition-[margin]", autoBypass ? "ml-[13px]" : "ml-[2px]")} />
+                  </span>
+                  <span className="whitespace-nowrap">Sem pedidos</span>
+                </button>
+              </Tooltip>
+            )}
             <BarPicker value={model} onChange={acoes.changeModel} options={opcoesModelo} ariaLabel="Modelo" onOpen={acoes.loadCaps} loading={capsLoading} className="shrink" width={330} />
             <BarPicker value={effort} onChange={acoes.changeEffort} options={opcoesEsforco} ariaLabel="Esforço de raciocínio" prefix="Esforço" className="shrink" />
           <input
