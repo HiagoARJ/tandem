@@ -3982,7 +3982,7 @@ dependencies = [
 
 [[package]]
 name = "tandem-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "calamine",
@@ -4009,7 +4009,7 @@ dependencies = [
 
 [[package]]
 name = "tandem-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4020,7 +4020,7 @@ dependencies = [
 
 [[package]]
 name = "tandem-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",

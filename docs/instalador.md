@@ -9,8 +9,8 @@ Saída (em `target/release/bundle/`):
 
 | Arquivo | Alvo | Escopo |
 |---|---|---|
-| `nsis\Tandem_0.1.0_x64-setup.exe` | NSIS | **por usuário** (`perMachine: false`), sem UAC |
-| `msi\Tandem_0.1.0_x64_pt-BR.msi` | WiX v3 | por máquina (pede administrador) |
+| `nsis\Tandem_0.1.1_x64-setup.exe` | NSIS | **por usuário** (`perMachine: false`), sem UAC |
+| `msi\Tandem_0.1.1_x64_pt-BR.msi` | WiX v3 | por máquina (pede administrador) |
 
 **Use o NSIS.** O MSI está nos alvos porque foi pedido, mas o template WiX do Tauri fixa
 `InstallScope="perMachine"`: não dá para fazer um MSI por usuário sem substituir o template
@@ -23,7 +23,7 @@ O que o `tauri.conf.json` define hoje (não dá para comentar dentro de JSON, en
 |---|---|---|
 | `productName` | `Tandem` | nome do `.exe`, do atalho e do que aparece nas notificações |
 | `identifier` | `com.tandem.desktop` | vira o **AppUserModelID** dos atalhos (veja abaixo) |
-| `version` | `0.1.0` | versão do instalador e do "Programas e Recursos" |
+| `version` | `0.1.1` | versão do instalador e do "Programas e Recursos" |
 | `bundle.publisher` | `Tandem` | sem isso o Tauri usaria `tandem` (2º pedaço do identifier) |
 | `bundle.category` | `DeveloperTool` | metadado do pacote |
 | `bundle.copyright` / `license` | `Copyright © 2026 Tandem` / `MIT` | metadados do instalador |
